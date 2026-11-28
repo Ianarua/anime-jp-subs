@@ -17,9 +17,9 @@ echo   anime-jp-sub - one-time setup
 echo ==========================================
 echo.
 
-if not exist "%HERE%run_jp_sub.py" (
+if not exist "%HERE%scripts\run_jp_sub.py" (
     echo [X] This .bat is not in the project folder.
-    echo     Put setup.bat next to run_jp_sub.py and double-click it there.
+    echo     Put setup.bat in the project root folder and double-click it there.
     goto :done
 )
 
@@ -80,13 +80,13 @@ echo.
 echo ==========================================
 echo   Environment check
 echo ==========================================
-call "%HERE%.venv\Scripts\python.exe" "%HERE%run_jp_sub.py" doctor
+call "%HERE%.venv\Scripts\python.exe" "%HERE%scripts\run_jp_sub.py" doctor
 
 echo.
 echo Next steps:
 echo   1) put the whisper model into  %HERE%models\large-v3\
 echo      (5 files: model.bin config.json tokenizer.json preprocessor_config.json vocabulary.json)
-echo      - see README "Install step 4" for the download links
+echo      - see README for the download links
 echo   2) double-click run_jp_sub.bat inside an anime folder
 echo      (or run:  run_jp_sub.bat "D:\Anime\2026.7")
 echo.

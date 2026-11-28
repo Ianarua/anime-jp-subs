@@ -1,0 +1,350 @@
+# -*- coding: utf-8 -*-
+"""批处理流水线编排：资源复用、异常安全临时目录、单次内封、独立自检与运行汇总。"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from ..asr import WhisperTranscriber, check_model, polish_subtitles, segment_transcript
+from ..core.config import AppConfig, LlmConfig, load_config, save_llm_preference
+from .doctor import check_python_deps
+from ..core.logging_setup import close_logging, configure_logging, resolve_log_file
+from ..media import (
+    extract_cn_subtitles,
+    extract_wav,
+    has_jp_subtitle,
+    mux_subtitle,
+    pick_audio,
+    probe_media,
+    verify_muxed,
+)
+from ..core.models import EpisodeResult, SubtitleLine
+from ..subtitle import (
+    DICT_NAME,
+    JapaneseTokenizer,
+    NameDictionary,
+    build_ass,
+    collect_candidates,
+    default_font_file,
+    is_system_font,
+    load_font_metrics,
+    update_dict,
+    write_srt,
+)
+from ..tools import ToolRegistry, ensure_tools
+
+log = logging.getLogger(__name__)
+
+
+def collect_mkvs(tools: ToolRegistry, target: Path) -> tuple[list[Path], list[Path], int]:
+    """扫描目标目录或单集，返回 (全部 mkv, 待处理列表, 已有日语轨跳过数)。"""
+    target = Path(target)
+    if target.is_file() and target.suffix.lower() in (".mkv", ".mka"):
+        candidates = [target]
+    else:
+        candidates = sorted(p for p in target.rglob("*.mkv") if p.is_file())
+
+    todo: list[Path] = []
+    skipped = 0
+    for mkv in candidates:
+        if has_jp_subtitle(tools, mkv):
+            skipped += 1
+        else:
+            todo.append(mkv)
+    return candidates, todo, skipped
+
+
+def scan(target: Path) -> int:
+    configure_logging(log_file=None)
+    cfg = load_config(target if target.is_dir() else target.parent)
+    tools = ToolRegistry(cfg.paths)
+    if not ensure_tools(tools, ("ffprobe",)):
+        return 1
+    cands, todo, skipped = collect_mkvs(tools, target)
+    log.info("目标: %s", target)
+    log.info("  共 %d 集 mkv：待处理 %d 集，已有日语轨跳过 %d 集", len(cands), len(todo), skipped)
+    for mkv in todo:
+        log.info("    待处理  %s", mkv.name)
+    if not todo:
+        log.info("  没有需要处理的（都已经有日语轨或目录为空）")
+    return 0
+
+
+def _qa_summary(lines: list[SubtitleLine], total_dur: float) -> tuple[int, float, int]:
+    covered = sum(x.duration for x in lines)
+    cram = sum(1 for x in lines if x.duration > 0 and len(x.text) / x.duration > 10.0)
+    return len(lines), covered, cram
+
+
+def _resolve_llm_interactive(cfg: LlmConfig, use_llm: bool) -> LlmConfig:
+    """交互式确认 LLM 校对模式：未配 API Key 时给用户清晰选择，非交互自动走纯本地。"""
+    if not use_llm:
+        cfg.enabled = False
+        return cfg
+    if cfg.enabled and cfg.api_key:
+        return cfg
+    if cfg.explicitly_disabled:
+        return cfg
+
+    if not sys.stdin.isatty():
+        log.info("  [提示] 未配置 LLM API Key，自动使用纯本地模式（可加 --no-llm 或在 config.ini 中配置 [llm]）")
+        cfg.enabled = False
+        return cfg
+
+    print(
+        "\n[提示] 未检测到 LLM API Key（接入 DeepSeek 等接口一集仅约 1~2 分钱，可显著修正同音错字与人名）。\n"
+        "  [1] 直接使用纯本地模式继续（默认，不联网不花钱）\n"
+        "  [2] 现在输入 DeepSeek API Key 启用校对\n"
+        "  [3] 以后都用纯本地模式（写入 config.ini 不再询问）"
+    )
+    try:
+        choice = input("请选择 [1/2/3]（直接回车选 1）: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        choice = "1"
+
+    if choice == "2":
+        try:
+            key = input("请输入 API Key（直接回车则放弃并走纯本地）: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            key = ""
+        if key:
+            cfg.api_key = key
+            cfg.enabled = True
+            try:
+                save_ans = input("保存到本地 config.ini 方便下次自动使用吗？[Y/n] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                save_ans = "n"
+            if not save_ans.startswith("n"):
+                saved = save_llm_preference(True, api_key=key, base_url=cfg.base_url, model=cfg.model)
+                if saved:
+                    log.info("  已保存到 %s（该文件在 .gitignore 中，不会被 git 提交）", saved)
+            return cfg
+    elif choice == "3":
+        saved = save_llm_preference(False)
+        if saved:
+            log.info("  已记录偏好到 %s，以后默认纯本地运行。", saved)
+
+    cfg.enabled = False
+    log.info("  本次使用纯本地模式继续。")
+    return cfg
+
+
+def _process_one(
+    mkv: Path,
+    base_cfg: AppConfig,
+    tools: ToolRegistry,
+    transcriber: WhisperTranscriber,
+    tokenizer: JapaneseTokenizer,
+    keep_srt: bool,
+    use_furigana: bool,
+    llm_cfg: LlmConfig,
+) -> tuple[EpisodeResult, list[SubtitleLine]]:
+    t_ep = time.monotonic()
+    folder = mkv.parent
+    ep_cfg = load_config(folder)
+
+    # 1. 单次探测媒体轨道（含 mkvmerge track ID，供后续内封直接复用）
+    media = probe_media(tools, mkv, with_mkv_ids=True)
+    audio = pick_audio(media)
+    if audio is None:
+        return EpisodeResult(mkv.name, ok=False, error="无可用音频轨"), []
+
+    # 2. 加载番剧人名词典（同时作为 Whisper hotwords 与注音覆盖）
+    dict_path = folder / DICT_NAME
+    dictionary = NameDictionary.load(dict_path if dict_path.is_file() else None)
+    hotwords = dictionary.hotwords()
+
+    # 3. 字体度量（按分辨率和真实字宽供断句与排版共用）
+    font_path = ep_cfg.paths.font_path or default_font_file()
+    font = load_font_metrics(font_path)
+
+    # 所有中间文件（wav / 字幕 / 临时 mkv）统一收进同盘临时目录，异常时自动清理零残留
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".tmp_anime_jp_sub_") as tmp:
+        tmp_dir = Path(tmp)
+        wav_path = tmp_dir / "audio.wav"
+        extract_wav(tools, mkv, audio, wav_path)
+        log.info("  音频抽取完成 -> wav")
+
+        segments, total_dur = transcriber.transcribe(wav_path, hotwords=hotwords)
+        lines = segment_transcript(
+            segments=segments,
+            tokenizer=tokenizer,
+            font=font,
+            video_size=media.resolution,
+            seg_cfg=ep_cfg.segment,
+            furi_cfg=ep_cfg.furigana,
+        )
+        n_lines, covered, cram = _qa_summary(lines, total_dur)
+        log.info(
+            "  听写+断句完成：总长 %.1fs，日语 %d 条，覆盖 %.0fs/%.0fs，语速>10字/s %d 条",
+            total_dur, n_lines, covered, total_dur, cram,
+        )
+
+        # 3.5 可选 LLM 校对（仅配了 API Key 且启用时运行，严格锁定时间轴）
+        if llm_cfg.enabled and llm_cfg.api_key:
+            cn_refs = extract_cn_subtitles(tools, media, tmp_dir / "cn_ref.srt")
+            lines, _ = polish_subtitles(
+                lines=lines,
+                cfg=llm_cfg,
+                glossary=dictionary.entries,
+                cn_refs=cn_refs or None,
+            )
+
+        # 4. 生成字幕文件（ASS 注音或纯 SRT）
+        if use_furigana:
+            vw, vh = media.resolution
+            ass_text, ms, rs = build_ass(
+                entries=lines,
+                width=vw,
+                height=vh,
+                font=font,
+                tokenizer=tokenizer,
+                dictionary=dictionary,
+                cfg=ep_cfg.furigana,
+            )
+            sub_path = tmp_dir / "sub.ass"
+            sub_path.write_text(ass_text, encoding="utf-8")
+            log.info(
+                "  注音 ASS：%s 主字 %dpx / 注音 %dpx / PlayRes %dx%d%s",
+                font.family, ms, rs, vw, vh,
+                f" / 词典 {dict_path.name}" if dict_path.is_file() else "",
+            )
+            attach_font = font_path if (font_path.is_file() and not is_system_font(font_path)) else None
+        else:
+            sub_path = write_srt(lines, tmp_dir / "sub.srt")
+            attach_font = None
+
+        if keep_srt:
+            saved = mkv.with_name(f"{mkv.stem}.jp{sub_path.suffix}")
+            shutil.copy2(sub_path, saved)
+            log.info("  已保留字幕文件: %s", saved.name)
+
+        # 5. 单次无损内封 + 独立 ffprobe 自检
+        out_mkv = tmp_dir / f"{mkv.stem}.jp.mkv"
+        _, added_atts = mux_subtitle(tools, media, sub_path, out_mkv, attach_font=attach_font)
+        problems = verify_muxed(tools, media, out_mkv, extra_attachments=added_atts)
+        if problems:
+            raise RuntimeError("内封后自检未通过: " + "; ".join(problems))
+
+        # 6. 自检通过后原子替换原文件
+        os.replace(out_mkv, mkv)
+        log.info("  替换完成 √ [自检] jpn + Japanese 已确认，音视频无损 stream copy")
+
+    return EpisodeResult(mkv.name, ok=True, elapsed_s=time.monotonic() - t_ep, line_count=n_lines), lines
+
+
+def process(
+    target: Path,
+    keep_srt: bool = False,
+    use_furigana: bool = True,
+    use_llm: bool = True,
+    auto_download_tools: bool = False,
+) -> int:
+    t_run = time.monotonic()
+    target = Path(target)
+    base_cfg = load_config(target if target.is_dir() else target.parent)
+    log_file = resolve_log_file(target, base_cfg.paths)
+    handlers = configure_logging(log_file=log_file)
+    try:
+        return _process_impl(target, base_cfg, t_run, keep_srt, use_furigana, use_llm, auto_download_tools)
+    finally:
+        close_logging(handlers)
+
+
+def _process_impl(
+    target: Path,
+    base_cfg: AppConfig,
+    t_run: float,
+    keep_srt: bool,
+    use_furigana: bool,
+    use_llm: bool,
+    auto_download_tools: bool,
+) -> int:
+
+    log.info("\n%s\n运行开始 %s  目标: %s", "=" * 60, time.strftime("%Y-%m-%d %H:%M:%S"), target)
+
+    tools = ToolRegistry(base_cfg.paths)
+    if not ensure_tools(tools, ("ffprobe",), auto_download=auto_download_tools):
+        return 1
+
+    candidates, to_process, skipped_done = collect_mkvs(tools, target)
+    log.info("[scan] total=%d  new_to_process=%d  already_done(skip)=%d",
+             len(candidates), len(to_process), skipped_done)
+
+    if to_process:
+        dep_err = check_python_deps(need_furigana=use_furigana)
+        if dep_err:
+            log.error("\n[X] 无法开始处理：%s", dep_err)
+            return 1
+        if not ensure_tools(tools, ("ffmpeg", "mkvmerge", "mkvpropedit"), auto_download=auto_download_tools):
+            return 1
+        model_err = check_model(base_cfg.model_path)
+        if model_err:
+            log.error("\n[X] 无法开始处理：%s", model_err)
+            return 1
+
+    # 整批复用同一个 WhisperTranscriber 和 JapaneseTokenizer
+    llm_cfg = _resolve_llm_interactive(base_cfg.llm, use_llm) if to_process else base_cfg.llm
+    transcriber = WhisperTranscriber(base_cfg.model_path, base_cfg.asr)
+    tokenizer = JapaneseTokenizer() if to_process else None
+
+    cand_pool: dict[Path, list[SubtitleLine]] = {}
+    results: list[EpisodeResult] = []
+
+    for mkv in to_process:
+        log.info("\n=== 处理: %s ===", mkv.name)
+        try:
+            res, ep_lines = _process_one(
+                mkv=mkv,
+                base_cfg=base_cfg,
+                tools=tools,
+                transcriber=transcriber,
+                tokenizer=tokenizer,
+                keep_srt=keep_srt,
+                use_furigana=use_furigana,
+                llm_cfg=llm_cfg,
+            )
+            results.append(res)
+            if res.ok and use_furigana and ep_lines:
+                cand_pool.setdefault(mkv.parent, []).extend(ep_lines)
+        except Exception as exc:  # noqa: BLE001
+            summary = " ".join(str(exc).split())[:200]
+            log.error("  [X] 失败: %s", summary)
+            results.append(EpisodeResult(mkv.name, ok=False, error=summary))
+
+    # 收尾：按番剧目录更新人名候选词典
+    if use_furigana and tokenizer is not None:
+        for folder, segs in cand_pool.items():
+            try:
+                cands = collect_candidates(segs, tokenizer)
+                p, changed, n = update_dict(folder, cands)
+                log.info("[词典] %s  候选 %d 条%s", p, n, "（已更新）" if changed else "（无变化）")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[词典] %s 更新失败: %s", folder, exc)
+
+    done = [r for r in results if r.ok]
+    failed = [r for r in results if not r.ok]
+    total_min = (time.monotonic() - t_run) / 60.0
+
+    log.info("\n%s", "=" * 60)
+    log.info(" 本次运行汇总")
+    log.info("   扫描到        : %d 集 mkv", len(candidates))
+    log.info("   已有日语轨跳过: %d 集", skipped_done)
+    if done:
+        avg_min = sum(r.elapsed_s for r in done) / len(done) / 60.0
+        sum_min = sum(r.elapsed_s for r in done) / 60.0
+        log.info("   新处理成功    : %d 集（共 %.1f 分钟，平均 %.1f 分钟/集）", len(done), sum_min, avg_min)
+    else:
+        log.info("   新处理成功    : 0 集")
+    log.info("   失败          : %d 集", len(failed))
+    for r in failed:
+        log.info("     × %s\n       %s", r.name, r.error)
+    log.info("   总用时        : %.1f 分钟", total_min)
+    log.info("%s\n全部完成", "=" * 60)
+    return 1 if failed else 0

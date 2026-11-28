@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "anime-jp-sub"
-version = "0.2.0"
-description = "给日语动画 mkv 自动生成带平假名注音的日语字幕并内封（不改动音视频）"
+version = "0.3.0"
+description = "给日语动画 mkv 自动生成带平假名注音的日语字幕并无损内封"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-keywords = ["anime", "subtitle", "furigana", "japanese", "whisper"]
+keywords = ["anime", "subtitle", "furigana", "japanese", "whisper", "sudachipy"]
 classifiers = [
     "Programming Language :: Python :: 3.10",
     "Operating System :: Microsoft :: Windows",
@@ -17,18 +17,19 @@ classifiers = [
 ]
 dependencies = [
     "faster-whisper==1.2.1",
-    "Janome==0.5.0",
+    "sudachipy>=0.6.8",
+    "sudachidict-core>=20240109",
     "pillow==12.3.0",
 ]
 
 [project.scripts]
-anime-jp-sub = "anime_jp_sub.cli:main"
+anime-jp-sub = "anime_jp_sub.app.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-anime_jp_sub = ["fonts/*.ttf"]
+anime_jp_sub = ["assets/fonts/*.ttf"]
 
 [tool.ruff]
 line-length = 100

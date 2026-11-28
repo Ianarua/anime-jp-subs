@@ -31,18 +31,18 @@ echo.
 
 rem ---- 1) is the program right next to this .bat? ----
 set "PROJ=%HERE%"
-if exist "%PROJ%\run_jp_sub.py" goto :found
+if exist "%PROJ%\scripts\run_jp_sub.py" goto :found
 
 rem ---- 2) ANIME_JP_SUB_HOME ----
 set "PROJ=%ANIME_JP_SUB_HOME%"
-if defined PROJ if exist "%PROJ%\run_jp_sub.py" goto :found
+if defined PROJ if exist "%PROJ%\scripts\run_jp_sub.py" goto :found
 
 rem ---- 3) remembered path (written when it runs from the project folder) ----
 set "PROJ="
 if exist "%HOMEFILE%" set /p PROJ=<"%HOMEFILE%"
-if defined PROJ if exist "%PROJ%\run_jp_sub.py" goto :found
+if defined PROJ if exist "%PROJ%\scripts\run_jp_sub.py" goto :found
 
-echo [X] Cannot find the program (run_jp_sub.py).
+echo [X] Cannot find the program (scripts\run_jp_sub.py).
 echo.
 echo     Two ways to make this .bat work:
 echo       1) put it in the project folder (the folder that has run_jp_sub.py),
@@ -105,9 +105,9 @@ echo.
 
 :run
 if "%~1"=="" (
-    call %PYCMD% "%PROJ%\run_jp_sub.py" "%TARGET%"
+    call %PYCMD% "%PROJ%\scripts\run_jp_sub.py" "%TARGET%"
 ) else (
-    call %PYCMD% "%PROJ%\run_jp_sub.py" %*
+    call %PYCMD% "%PROJ%\scripts\run_jp_sub.py" %*
 )
 
 :done

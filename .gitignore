@@ -1,6 +1,6 @@
-.venv/
-models/
-tools/
+/.venv/
+/models/
+/tools/
 __pycache__/
 *.pyc
 build/

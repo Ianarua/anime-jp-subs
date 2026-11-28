@@ -1,13 +1,11 @@
-# Python dependencies for anime-jp-sub (versions verified on the author's machine).
+# Python dependencies for anime-jp-sub.
 #
 # Install:  .venv\Scripts\python.exe -m pip install -r requirements.txt
-# Note: two **external programs** are not pip packages: ffmpeg and MKVToolNix.
-#       Put them in PATH and they are found automatically; or open --download-tools
-#       once to fetch them into the project's tools\ folder (see README).
+# Note: external CLI tools (ffmpeg / MKVToolNix) are resolved from PATH or tools\
+#       (or use --download-tools to fetch them into tools\).
 #
-# ASCII-only on purpose: pip decodes this file with the system locale encoding,
-# which is GBK on a Chinese Windows -> non-ASCII comments make pip crash with
-# UnicodeDecodeError before it installs anything.
-faster-whisper==1.2.1     # transcription engine (pulls ctranslate2 / av / tokenizers / onnxruntime)
-Janome==0.5.0             # morphological analysis, kanji readings
-pillow==12.3.0            # measure real glyph widths, render self-check
+# ASCII-only on purpose: pip decodes this file with system locale (GBK on Chinese Windows).
+faster-whisper==1.2.1     # transcription engine (ctranslate2 / av / tokenizers / onnxruntime)
+sudachipy>=0.6.8          # modern Japanese morphological analyzer (replaces Janome)
+sudachidict-core>=20240109 # Sudachi core dictionary
+pillow==12.3.0            # real font glyph metrics
