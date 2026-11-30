@@ -14,7 +14,7 @@ Episodes that already contain a Japanese subtitle track are skipped automaticall
 
 - **SudachiPy Japanese Morphological Segmentation**: Combines Whisper word-level timestamps with Japanese morphological boundaries for natural line breaks.
 - **Kanji + Katakana Dual Furigana ASS**: Adds hiragana readings above both Kanji and Katakana; positioned with real font metrics so ruby annotations stay centered above each word in PotPlayer, MPV, and libass.
-- **Free Local-Only Mode & Optional LLM Polish**: Runs completely offline with no API key required; for shows with lots of proper nouns, optionally connect DeepSeek, OpenAI, Qwen, or **any OpenAI-compatible API**.
+- **Optional LLM Polish**: For shows with lots of proper nouns, connect DeepSeek, OpenAI, Qwen, or **any OpenAI-compatible API**.
 
 ---
 
@@ -25,10 +25,10 @@ Install **Python 3.10+** (on Windows, make sure to check `Add Python to PATH` du
 
 ### 2. One-Click Launch
 Double-click **`start.bat`** in the project root folder:
-- On first launch, it automatically creates `.venv`, installs Python dependencies, and opens the local Web UI at `http://127.0.0.1:8765`.
+- On first launch, it automatically installs Python dependencies and opens the local Web UI at `http://127.0.0.1:8765`.
 
 ### 3. Check Tools & Model in "Environment & API"
-- **ffmpeg / MKVToolNix**: Automatically detected if already on your system `PATH`; otherwise click **"Auto-Download Missing Tools"** to download official builds directly into the project's `tools/` folder.
+- **ffmpeg / MKVToolNix**: If missing, click **"Auto-Download Missing Tools"** to automatically download official builds into the project's `tools/` folder.
 - **Whisper Model (`large-v3`, manual download, ~3 GB)**: Click **"Open Folder"** in the `Whisper Model (large-v3)` section and place the 5 required files inside:
   - HuggingFace: https://huggingface.co/Systran/faster-whisper-large-v3/tree/main
   - Mirror (China): https://hf-mirror.com/Systran/faster-whisper-large-v3/tree/main
@@ -39,7 +39,7 @@ Double-click **`start.bat`** in the project root folder:
 ## Web UI Overview
 
 ### Subtitle Processing
-Pick an entire anime/season folder or multi-select specific `.mkv` episodes inside the built-in browser. Displays a live stage progress bar (Extract Audio → Whisper Transcription → LLM Polish → Furigana Mux → Verify & Replace), real-time logs, and a safe mid-run **Cancel** button.
+Pick an entire anime/season folder or multi-select specific `.mkv` episodes inside the built-in browser.
 
 ![Subtitle processing workspace](docs/images/webui-work.png)
 
@@ -52,10 +52,8 @@ Shows live GPU / CUDA and cuBLAS runtime status along with a per-file checklist 
 
 ## Series Name Dictionary (`furigana_dict.txt`)
 
-After processing a show, high-frequency Kanji proper-noun candidates are automatically collected in that anime's folder.
-
-- Once processing completes in the Web UI, click **"Review Name Dictionary →"** in the log header (or switch to the Name Dictionary tab) to jump straight to the show you just processed.
-- Click **"Add"** on any candidate on the right to move it into the key-value editor on the left and refine its hiragana reading, or switch to any custom anime folder at any time.
+- **Silent First-Run Pre-Seeding**: On a new anime folder's first run (when no dictionary exists yet), the tool silently queries Bangumi using the `.mkv` filename and folder name to pre-populate main character surnames, given names, and hiragana readings (never overwrites an existing dictionary).
+- **Candidate Review**: After processing a show, high-frequency Kanji proper-noun candidates are collected automatically. Click **"Review Name Dictionary →"** in the log header (or switch to the Name Dictionary tab) to jump straight to the show you just processed, then click **"Add"** to move candidates into the key-value editor to refine their readings.
 
 ---
 
@@ -83,7 +81,7 @@ anime-jp-sub/
 │   ├── tools/                # External tool locator & official source auto-downloader
 │   ├── media/                # ffprobe inspection, audio extraction, single-pass lossless mux & verify
 │   ├── asr/                  # Whisper ASR, GPU/model checks, SudachiPy segmentation, optional LLM polish
-│   ├── subtitle/             # SRT I/O, font metrics, SudachiPy tokenizer, dictionary, ASS builder
+│   ├── subtitle/             # SRT I/O, font metrics, SudachiPy tokenizer, Bangumi auto-dict, ASS builder
 │   ├── app/                  # CLI entry, batch runner, doctor check, zero-dependency Web UI backend
 │   └── assets/
 │       ├── fonts/            # Bundled fallback font
