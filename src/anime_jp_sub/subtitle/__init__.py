@@ -2,6 +2,7 @@
 """字幕读写、字体度量、SudachiPy 分词、人名词典与平假名注音 ASS 排版。"""
 
 from .ass_builder import build_ass, ruby_parts
+from .bangumi import auto_seed_dictionary
 from .dictionary import DICT_NAME, NameDictionary, collect_candidates, update_dict
 from .font import FontMetrics, default_font_file, is_system_font, load_font_metrics
 from .srt import fmt_ass_ts, fmt_srt_ts, load_srt, write_srt
@@ -12,6 +13,7 @@ __all__ = [
     "FontMetrics",
     "JapaneseTokenizer",
     "NameDictionary",
+    "auto_seed_dictionary",
     "build_ass",
     "collect_candidates",
     "default_font_file",

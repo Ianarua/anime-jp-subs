@@ -30,6 +30,7 @@ from ..subtitle import (
     DICT_NAME,
     JapaneseTokenizer,
     NameDictionary,
+    auto_seed_dictionary,
     build_ass,
     collect_candidates,
     default_font_file,
@@ -377,6 +378,7 @@ def _process_impl(
     tokenizer = JapaneseTokenizer() if to_process else None
 
     cand_pool: dict[Path, list[SubtitleLine]] = {}
+    seeded_folders: set[Path] = set()
     results: list[EpisodeResult] = []
     cancelled = False
     ep_total = len(to_process)
@@ -405,6 +407,10 @@ def _process_impl(
             log.warning("\n[!] 任务已由用户中途取消，跳过剩余 %d 集。", ep_total - ep_idx + 1)
             _emit_progress(ep_idx, mkv.name, "cancelled", "已取消", 0)
             break
+
+        if mkv.parent not in seeded_folders:
+            seeded_folders.add(mkv.parent)
+            auto_seed_dictionary(mkv.parent, tokenizer=tokenizer, sample_mkv=mkv)
 
         log.info("\n=== 处理 (%d/%d): %s ===", ep_idx, ep_total, mkv.name)
         try:
