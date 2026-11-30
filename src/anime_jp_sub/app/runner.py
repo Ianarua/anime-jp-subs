@@ -43,12 +43,24 @@ log = logging.getLogger(__name__)
 
 
 def collect_mkvs(tools: ToolRegistry, target: Path) -> tuple[list[Path], list[Path], int]:
-    """扫描目标目录或单集，返回 (全部 mkv, 待处理列表, 已有日语轨跳过数)。"""
-    target = Path(target)
-    if target.is_file() and target.suffix.lower() in (".mkv", ".mka"):
-        candidates = [target]
-    else:
-        candidates = sorted(p for p in target.rglob("*.mkv") if p.is_file())
+    """扫描单个目标目录或单集，返回 (全部 mkv, 待处理列表, 已有日语轨跳过数)。"""
+    return collect_mkvs_many(tools, [target])
+
+
+def collect_mkvs_many(tools: ToolRegistry, targets: list[Path]) -> tuple[list[Path], list[Path], int]:
+    """扫描一个或多个目标（目录/单集混选均可），去重后返回 (全部 mkv, 待处理列表, 跳过数)。"""
+    seen: set[Path] = set()
+    candidates: list[Path] = []
+    for raw in targets:
+        t = Path(raw)
+        found = [t] if (t.is_file() and t.suffix.lower() in (".mkv", ".mka")) else sorted(
+            p for p in t.rglob("*.mkv") if p.is_file()
+        )
+        for p in found:
+            key = p.resolve()
+            if key not in seen:
+                seen.add(key)
+                candidates.append(p)
 
     todo: list[Path] = []
     skipped = 0
@@ -246,19 +258,36 @@ def process(
     use_llm: bool = True,
     auto_download_tools: bool = False,
 ) -> int:
+    return process_many(
+        targets=[Path(target)],
+        keep_srt=keep_srt,
+        use_furigana=use_furigana,
+        use_llm=use_llm,
+        auto_download_tools=auto_download_tools,
+    )
+
+
+def process_many(
+    targets: list[Path],
+    keep_srt: bool = False,
+    use_furigana: bool = True,
+    use_llm: bool = True,
+    auto_download_tools: bool = False,
+) -> int:
     t_run = time.monotonic()
-    target = Path(target)
-    base_cfg = load_config(target if target.is_dir() else target.parent)
-    log_file = resolve_log_file(target, base_cfg.paths)
+    norm_targets = [Path(t) for t in targets]
+    first = norm_targets[0]
+    base_cfg = load_config(first if first.is_dir() else first.parent)
+    log_file = resolve_log_file(first, base_cfg.paths)
     handlers = configure_logging(log_file=log_file)
     try:
-        return _process_impl(target, base_cfg, t_run, keep_srt, use_furigana, use_llm, auto_download_tools)
+        return _process_impl(norm_targets, base_cfg, t_run, keep_srt, use_furigana, use_llm, auto_download_tools)
     finally:
         close_logging(handlers)
 
 
 def _process_impl(
-    target: Path,
+    targets: list[Path],
     base_cfg: AppConfig,
     t_run: float,
     keep_srt: bool,
@@ -266,14 +295,17 @@ def _process_impl(
     use_llm: bool,
     auto_download_tools: bool,
 ) -> int:
-
-    log.info("\n%s\n运行开始 %s  目标: %s", "=" * 60, time.strftime("%Y-%m-%d %H:%M:%S"), target)
+    label = str(targets[0]) if len(targets) == 1 else f"{len(targets)} 个目标"
+    log.info("\n%s\n运行开始 %s  目标: %s", "=" * 60, time.strftime("%Y-%m-%d %H:%M:%S"), label)
 
     tools = ToolRegistry(base_cfg.paths)
     if not ensure_tools(tools, ("ffprobe",), auto_download=auto_download_tools):
         return 1
 
-    candidates, to_process, skipped_done = collect_mkvs(tools, target)
+    if len(targets) == 1:
+        candidates, to_process, skipped_done = collect_mkvs(tools, targets[0])
+    else:
+        candidates, to_process, skipped_done = collect_mkvs_many(tools, targets)
     log.info("[scan] total=%d  new_to_process=%d  already_done(skip)=%d",
              len(candidates), len(to_process), skipped_done)
 

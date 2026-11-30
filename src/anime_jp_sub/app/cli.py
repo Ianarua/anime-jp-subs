@@ -18,7 +18,7 @@ from .. import __version__
 from .doctor import run_doctor
 from ..core.logging_setup import remember_project_path, setup_console
 
-SUBCOMMANDS = ("process", "scan", "doctor", "version")
+SUBCOMMANDS = ("process", "scan", "web", "doctor", "version")
 
 
 def _add_target(parser: argparse.ArgumentParser) -> None:
@@ -50,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("scan", help="只扫描并报告，不改动文件")
     _add_target(s)
 
+    w = sub.add_parser("web", help="启动本地浏览器图形界面（仅本机 127.0.0.1 访问）")
+    w.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
+    w.add_argument("--no-open", action="store_true", help="启动后不自动打开浏览器")
+
     d = sub.add_parser("doctor", help="环境自检")
     d.add_argument("--download-tools", dest="download_tools", action="store_true", help="自动下载缺失的外部工具到 tools/")
 
@@ -77,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "doctor":
         return run_doctor(download_tools=getattr(args, "download_tools", False))
+    if cmd == "web":
+        from . import web
+        return web.serve(port=args.port, open_browser=not args.no_open)
 
     from . import runner
 

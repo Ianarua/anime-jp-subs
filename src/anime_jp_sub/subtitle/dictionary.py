@@ -118,3 +118,76 @@ def update_dict(folder: Path, candidates: list[tuple[str, str, int]]) -> tuple[P
         return p, False, len(filtered)
     p.write_text(new_text, encoding="utf-8")
     return p, True, len(filtered)
+
+
+def load_structured_dict(folder: Path) -> tuple[Path, bool, list[dict[str, str]], list[dict[str, object]]]:
+    """结构化读取番剧词典，返回 (路径, 是否存在, 已生效词条列表, 候选专有名词列表)。"""
+    p = Path(folder) / DICT_NAME
+    if not p.is_file():
+        return p, False, [], []
+
+    raw = p.read_text(encoding="utf-8-sig")
+    parts = raw.split(DICT_MARK, 1)
+    user_part = parts[0]
+    cand_part = parts[1] if len(parts) > 1 else ""
+
+    active_map = parse_dict_text(user_part)
+    entries = [{"surface": k, "reading": v} for k, v in active_map.items()]
+
+    candidates: list[dict[str, object]] = []
+    for line in cand_part.splitlines():
+        s = line.strip()
+        if not s.startswith("#"):
+            continue
+        body = s.lstrip("#").strip()
+        if not body or body.startswith(("下面是从", "核对后", "（本次")):
+            continue
+        cols = body.split("\t")
+        if len(cols) >= 2 and cols[0].strip():
+            surface = cols[0].strip()
+            if surface in active_map:
+                continue
+            reading = cols[1].strip()
+            note = cols[2].strip() if len(cols) >= 3 else ""
+            candidates.append({"surface": surface, "reading": "" if reading == "?" else reading, "note": note})
+
+    return p, True, entries, candidates
+
+
+def save_structured_dict(folder: Path, entries: list[dict[str, str]]) -> Path:
+    """把结构化键值对写回 furigana_dict.txt，保留现有候选段并自动剔除已加入生效的词。"""
+    p = Path(folder) / DICT_NAME
+    cand_tail = ""
+    if p.is_file():
+        raw = p.read_text(encoding="utf-8-sig")
+        if DICT_MARK in raw:
+            cand_tail = raw.split(DICT_MARK, 1)[1]
+
+    cleaned: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in entries:
+        surface = str(item.get("surface") or "").strip()
+        reading = str(item.get("reading") or "").strip()
+        if surface and reading and surface not in seen:
+            seen.add(surface)
+            cleaned.append((surface, reading))
+
+    lines = list(DICT_HEADER) + ["", DICT_USER_MARK]
+    for surface, reading in cleaned:
+        lines.append(f"{surface}\t{reading}")
+
+    if cand_tail:
+        kept_cand_lines = []
+        for ln in cand_tail.splitlines():
+            s = ln.strip()
+            if s.startswith("#"):
+                cols = s.lstrip("#").strip().split("\t")
+                if len(cols) >= 2 and cols[0].strip() in seen:
+                    continue
+            kept_cand_lines.append(ln)
+        text = "\n".join(lines).rstrip() + "\n\n" + DICT_MARK + "\n".join(kept_cand_lines).rstrip() + "\n"
+    else:
+        text = "\n".join(lines).rstrip() + "\n"
+
+    p.write_text(text, encoding="utf-8")
+    return p

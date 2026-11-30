@@ -29,7 +29,7 @@ anime-jp-sub = "anime_jp_sub.app.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-anime_jp_sub = ["assets/fonts/*.ttf"]
+anime_jp_sub = ["assets/fonts/*.ttf", "assets/web/*"]
 
 [tool.ruff]
 line-length = 100

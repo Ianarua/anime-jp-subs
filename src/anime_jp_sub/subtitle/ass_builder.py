@@ -72,6 +72,23 @@ def _merge_iteration_marks(tokens: list[MorphemeInfo]) -> list[MorphemeInfo]:
     return merged
 
 
+def _katakana_spans(surface: str, base_offset: int) -> list[RubySpan]:
+    """提取词内连续片假名片段并转平假名（解决「ゴミ箱」「消しゴム」等混写词漏注片假名）。"""
+    spans: list[RubySpan] = []
+    i = 0
+    n = len(surface)
+    while i < n:
+        if not is_katakana(surface[i]):
+            i += 1
+            continue
+        j = i + 1
+        while j < n and is_katakana(surface[j]):
+            j += 1
+        spans.append(RubySpan(base_offset + i, j - i, to_hiragana(surface[i:j])))
+        i = j
+    return spans
+
+
 def _spans_for_segment(seg: str, tokenizer: JapaneseTokenizer) -> list[RubySpan]:
     out: list[RubySpan] = []
     pos = 0
@@ -84,8 +101,11 @@ def _spans_for_segment(seg: str, tokenizer: JapaneseTokenizer) -> list[RubySpan]
 
         has_kana_reading = bool(tok.reading) and all(is_kana(c) or c == "ー" for c in tok.reading)
         if any(is_kanji(c) for c in tok.surface) and has_kana_reading:
-            for sp in ruby_parts(tok.surface, tok.reading):
-                out.append(RubySpan(start + sp.start, sp.length, sp.reading))
+            tok_spans = [RubySpan(start + sp.start, sp.length, sp.reading) for sp in ruby_parts(tok.surface, tok.reading)]
+            if any(is_katakana(c) for c in tok.surface):
+                tok_spans.extend(_katakana_spans(tok.surface, start))
+                tok_spans.sort(key=lambda sp: sp.start)
+            out.extend(tok_spans)
         elif tok.surface and all(is_katakana(c) for c in tok.surface):
             out.append(RubySpan(start, len(tok.surface), to_hiragana(tok.surface)))
     return out

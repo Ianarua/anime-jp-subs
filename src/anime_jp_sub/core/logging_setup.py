@@ -54,8 +54,10 @@ def configure_logging(log_file: Path | None = None, level: int = logging.INFO) -
     logger.setLevel(level)
     logger.propagate = False
 
-    # 清理旧 handler，防止多次调用重复输出
+    # 清理旧 handler（保留标记了 _persistent 的订阅器，如 Web SSE 日志流）
     for h in list(logger.handlers):
+        if getattr(h, "_persistent", False):
+            continue
         logger.removeHandler(h)
         try:
             h.close()

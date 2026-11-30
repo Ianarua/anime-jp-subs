@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>anime-jp-sub</title>
+  <style>
+    :root {
+      --bg: #F5F6F8;
+      --surface: #FFFFFF;
+      --surface-subtle: #F9FAFB;
+      --terminal-bg: #11161D;
+      --terminal-fg: #E5EAF0;
+      --border: #E2E6EC;
+      --border-strong: #CBD2DC;
+      --text: #111827;
+      --text-muted: #4B5563;
+      --accent: #1D4ED8;
+      --accent-hover: #1E40AF;
+      --accent-soft: #EFF4FF;
+      --ok: #047857;
+      --ok-soft: #ECFDF5;
+      --warn: #B45309;
+      --warn-soft: #FFFBEB;
+      --err: #B91C1C;
+      --err-soft: #FEF2F2;
+      --font-sans: "Segoe UI", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+      --text-heading: 1.125rem;
+      --text-body: 0.875rem;
+      --text-sm: 0.8125rem;
+      --radius: 8px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 顶部单行导航 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .brand-ver {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .nav-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: var(--text-body);
+      font-weight: 500;
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 160ms var(--ease), background-color 160ms var(--ease);
+    }
+
+    .nav-tab:hover {
+      color: var(--text);
+      background: var(--surface-subtle);
+    }
+
+    .nav-tab[aria-selected="true"] {
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-weight: 600;
+    }
+
+    /* 主容器 */
+    .shell {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 24px 56px;
+    }
+
+    .panel {
+      display: none;
+    }
+
+    .panel.active {
+      display: block;
+    }
+
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .sheet {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .section {
+      padding: 22px 24px;
+    }
+
+    .section + .section {
+      border-top: 1px solid var(--border);
+    }
+
+    h2 {
+      margin: 0 0 6px;
+      font-size: var(--text-heading);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .subcopy {
+      margin: 0 0 18px;
+      font-size: var(--text-body);
+      color: var(--text-muted);
+      max-width: 62ch;
+    }
+
+    /* 表单与输入 */
+    .field-label {
+      display: block;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .path-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      font-family: inherit;
+      font-size: var(--text-body);
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 9px 12px;
+      transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+    }
+
+    textarea.code-area {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.6;
+      min-height: 300px;
+      resize: vertical;
+    }
+
+    /* 按钮 */
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: var(--text-body);
+      font-weight: 500;
+      padding: 9px 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: #9AA5B4;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    /* 分段控件（非按钮墙） */
+    .segmented {
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 3px;
+      width: 100%;
+    }
+
+    .segmented label {
+      position: relative;
+      text-align: center;
+      padding: 7px 10px;
+      font-size: var(--text-body);
+      font-weight: 500;
+      color: var(--text-muted);
+      border-radius: 5px;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 160ms var(--ease), color 160ms var(--ease);
+    }
+
+    .segmented input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .segmented label:has(input:checked) {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+    }
+
+    .option-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      color: var(--text);
+      font-size: var(--text-body);
+    }
+
+    .check-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 20px;
+      flex-wrap: wrap;
+    }
+
+    .inline-note {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    .inline-note.ok { color: var(--ok); }
+    .inline-note.warn { color: var(--warn); }
+    .inline-note.err { color: var(--err); }
+
+    /* 扫描清单表 */
+    .summary-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-wrap: wrap;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border-top: 1px solid var(--border);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--text-body);
+      font-variant-numeric: tabular-nums;
+    }
+
+    th {
+      text-align: left;
+      font-weight: 600;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .file-name {
+      word-break: break-all;
+      color: var(--text);
+    }
+
+    .num-col {
+      text-align: right;
+      white-space: nowrap;
+      color: var(--text-muted);
+    }
+
+    .status-cell {
+      white-space: nowrap;
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+
+    .status-todo { color: var(--accent); }
+    .status-done { color: var(--ok); }
+    .status-err { color: var(--err); }
+
+    /* 实时日志终端 */
+    .terminal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .terminal-title {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .terminal-status {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .terminal-body {
+      background: var(--terminal-bg);
+      color: var(--terminal-fg);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.55;
+      padding: 16px 18px;
+      height: 440px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border-bottom-left-radius: calc(var(--radius) - 1px);
+      border-bottom-right-radius: calc(var(--radius) - 1px);
+    }
+
+    .log-line.warn { color: #FCD34D; }
+    .log-line.error { color: #FCA5A5; }
+
+    /* 环境与设置页 */
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .kv-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .kv-item {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .kv-item:last-child { border-bottom: none; }
+
+    .kv-key {
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .kv-val {
+      text-align: right;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    .form-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .alert-strip {
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-size: var(--text-sm);
+      margin-bottom: 16px;
+      border: 1px solid transparent;
+    }
+
+    .alert-warn {
+      background: var(--warn-soft);
+      border-color: #FDE68A;
+      color: #92400E;
+    }
+
+    .alert-ok {
+      background: var(--ok-soft);
+      border-color: #A7F3D0;
+      color: #065F46;
+    }
+
+    .alert-err {
+      background: var(--err-soft);
+      border-color: #FECACA;
+      color: #991B1B;
+    }
+
+    .empty-state {
+      padding: 28px 12px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: var(--text-body);
+    }
+
+    /* 内置目录浏览器弹窗 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(17, 24, 39, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop[hidden] {
+      display: none;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 620px;
+      max-height: 82vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 20px 44px rgba(17, 24, 39, 0.18);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+    }
+
+    .modal-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 20px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-path {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fs-list {
+      flex: 1;
+      overflow-y: auto;
+      margin: 0;
+      padding: 6px 0;
+      list-style: none;
+      min-height: 240px;
+    }
+
+    .fs-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 20px;
+      cursor: pointer;
+      user-select: none;
+      border-left: 3px solid transparent;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+
+    .fs-item:hover {
+      background: var(--surface-subtle);
+    }
+
+    .fs-item.selected {
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
+    }
+
+    .fs-item.selected .fs-meta {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .modal-foot-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 10px;
+      font-size: var(--text-sm);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: transparent;
+      color: var(--text);
+    }
+
+    /* 带小眼睛切换的密码输入框 */
+    .secret-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .secret-wrap input {
+      padding-right: 42px;
+    }
+
+    .eye-btn {
+      position: absolute;
+      right: 6px;
+      width: 30px;
+      height: 30px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+
+    .eye-btn:hover {
+      color: var(--text);
+      background: var(--surface-subtle);
+    }
+
+    /* 人名词典 Key : Value 编辑器 */
+    .dict-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .kv-editor-head {
+      display: grid;
+      grid-template-columns: 1fr 1fr 64px;
+      gap: 10px;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-muted);
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+
+    .kv-editor-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .kv-editor-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 64px;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn-danger-ghost {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: var(--text-sm);
+      padding: 8px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+
+    .btn-danger-ghost:hover {
+      color: var(--err);
+      background: var(--err-soft);
+    }
+
+    .cand-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .cand-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cand-item:last-child { border-bottom: none; }
+
+    .cand-main { min-width: 0; }
+    .cand-word { font-weight: 600; color: var(--text); }
+    .cand-sub { font-size: var(--text-sm); color: var(--text-muted); }
+
+    @media (max-width: 860px) {
+      .dict-grid { grid-template-columns: 1fr; }
+    }
+
+    .fs-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .fs-kind {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      width: 42px;
+      flex-shrink: 0;
+    }
+
+    .fs-kind.mkv {
+      color: var(--ok);
+    }
+
+    .fs-name {
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .fs-meta {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 860px) {
+      .workspace-grid,
+      .settings-grid {
+        grid-template-columns: 1fr;
+      }
+      .terminal-body {
+        height: 300px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .topbar-inner {
+        height: auto;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+        gap: 8px;
+      }
+      .brand-ver {
+        display: none;
+      }
+      .nav-tabs {
+        width: 100%;
+        justify-content: flex-start;
+      }
+      .nav-tab {
+        padding: 6px 10px;
+        font-size: var(--text-sm);
+      }
+      .shell {
+        padding: 18px 14px 40px;
+      }
+      .section {
+        padding: 18px 16px;
+      }
+      .path-row {
+        flex-direction: column;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1 class="brand-title">anime-jp-sub</h1>
+        <span class="brand-ver" id="appVersion">v0.3.0</span>
+      </div>
+      <nav class="nav-tabs" role="tablist" aria-label="功能切换">
+        <button class="nav-tab" role="tab" aria-selected="true" data-tab="work">字幕处理</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="dict">人名词典</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="env">环境与接口</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- 全局环境提示（仅当缺少工具或模型时显示） -->
+    <div id="envBanner" class="alert-strip alert-warn" hidden></div>
+
+    <!-- 面板 1：字幕处理 -->
+    <section class="panel active" id="panel-work" role="tabpanel">
+      <div class="workspace-grid">
+        <div class="sheet">
+          <div class="section">
+            <h2>选择番剧目录或单个 MKV</h2>
+            <label class="field-label" for="targetInput" style="margin-top:12px;">目标路径</label>
+            <div class="path-row">
+              <input type="text" id="targetInput" placeholder="例如 D:\Anime\2026.10 或单集 .mkv 路径" autocomplete="off">
+              <button class="btn" id="btnPick" type="button">浏览</button>
+              <button class="btn" id="btnScan" type="button">扫描</button>
+            </div>
+            <div class="inline-note" id="scanMsg" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="section">
+            <h2>处理选项</h2>
+            <div style="margin-top:12px;">
+              <span class="field-label">校对方式</span>
+              <div class="segmented" role="radiogroup" aria-label="校对方式">
+                <label>
+                  <input type="radio" name="mode" value="local" id="modeLocal" checked>
+                  纯本地离线
+                </label>
+                <label>
+                  <input type="radio" name="mode" value="llm" id="modeLlm">
+                  LLM 校对纠错
+                </label>
+              </div>
+              <div class="inline-note" id="llmModeHint" style="margin-top:6px;"></div>
+            </div>
+
+            <div class="option-list">
+              <label class="check-row">
+                <input type="checkbox" id="optFurigana" checked>
+                <span>生成平假名注音 ASS（取消则生成纯文本 SRT）</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="optKeepSrt">
+                <span>处理完成后保留外挂字幕文件供检查</span>
+              </label>
+            </div>
+
+            <div class="action-bar" style="justify-content:flex-end;">
+              <button class="btn btn-primary" id="btnRun" type="button">开始处理</button>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="summary-line">
+              <strong style="color:var(--text);font-size:var(--text-body);">扫描清单</strong>
+              <span id="scanSummary">尚未扫描</span>
+            </div>
+            <div id="scanListWrap">
+              <div class="empty-state">点击上方「扫描」查看哪些集需要生成日语字幕。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：实时日志终端 -->
+        <div class="sheet">
+          <div class="terminal-head">
+            <span class="terminal-title">运行日志</span>
+            <span class="terminal-status" id="jobState">空闲</span>
+          </div>
+          <div class="terminal-body" id="logBox">等待任务开始...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 面板 2：人名词典 -->
+    <section class="panel" id="panel-dict" role="tabpanel">
+      <div class="dict-grid">
+        <div class="sheet">
+          <div class="section">
+            <h2>番剧人名词典</h2>
+            <p class="subcopy">保存后同时用于 Whisper 热词听写和注音覆盖。</p>
+            <label class="field-label" for="dictFolderInput">番剧文件夹路径</label>
+            <div class="path-row">
+              <input type="text" id="dictFolderInput" placeholder="例如 D:\Anime\2026.10\愚者之夜">
+              <button class="btn" id="btnPickDict" type="button">浏览</button>
+              <button class="btn" id="btnLoadDict" type="button">读取</button>
+            </div>
+            <div class="inline-note" id="dictPathHint" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="section">
+            <div class="kv-editor-head">
+              <span>原文（汉字 / 角色名）</span>
+              <span>平假名读音</span>
+              <span>操作</span>
+            </div>
+            <div class="kv-editor-rows" id="dictRows"></div>
+            <div class="action-bar">
+              <button class="btn" id="btnAddDictRow" type="button">添加一条</button>
+              <div class="modal-foot-actions">
+                <span class="inline-note" id="dictSaveMsg"></span>
+                <button class="btn btn-primary" id="btnSaveDict" type="button">保存词典</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <div class="section">
+            <h2>自动发现的候选词</h2>
+            <p class="subcopy">处理完番剧后会自动挑出高频专有名词，点右侧「加入」即可一键移到左侧词典校对读音。</p>
+            <ul class="cand-list" id="candList">
+              <li class="empty-state">读取番剧目录后将显示候选专有名词。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 面板 3：环境与接口 -->
+    <section class="panel" id="panel-env" role="tabpanel">
+      <div class="settings-grid">
+        <div class="sheet">
+          <div class="section">
+            <h2>本地运行环境</h2>
+            <p class="subcopy">检测外部命令行工具、Whisper 模型目录和 Python 依赖包状态。</p>
+            <ul class="kv-list" id="envList"></ul>
+            <div class="action-bar">
+              <span class="inline-note" id="toolDlNote"></span>
+              <button class="btn" id="btnDownloadTools" type="button" hidden>自动下载缺失工具</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <div class="section">
+            <h2>LLM 校对接口配置</h2>
+            <div class="form-stack" style="margin-top:14px;">
+              <label class="check-row">
+                <input type="checkbox" id="llmEnabled">
+                <span>默认启用 LLM 校对</span>
+              </label>
+              <div>
+                <label class="field-label" for="llmBaseUrl">接口地址（Base URL）</label>
+                <input type="text" id="llmBaseUrl" placeholder="https://api.deepseek.com">
+              </div>
+              <div>
+                <label class="field-label" for="llmModel">模型名称</label>
+                <input type="text" id="llmModel" placeholder="deepseek-flash">
+              </div>
+              <div>
+                <label class="field-label" for="llmApiKey">API Key</label>
+                <div class="secret-wrap">
+                  <input type="password" id="llmApiKey" placeholder="sk-..." autocomplete="off">
+                  <button class="eye-btn" id="btnToggleKey" type="button" aria-label="显示或隐藏 API Key" title="显示 / 隐藏">
+                    <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="action-bar">
+              <span class="inline-note" id="llmSaveMsg"></span>
+              <button class="btn btn-primary" id="btnSaveLlm" type="button">保存接口设置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 网页内置目录/MKV 多选浏览器弹窗 -->
+  <div id="fsModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="fsModalTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 class="modal-title" id="fsModalTitle">选择番剧文件夹或 MKV 文件</h3>
+        <button class="btn" id="btnFsClose" type="button">关闭</button>
+      </div>
+      <div class="modal-nav">
+        <button class="btn" id="btnFsRoot" type="button">磁盘</button>
+        <button class="btn" id="btnFsUp" type="button">上一级</button>
+        <span class="modal-path" id="fsCurPath">此电脑</span>
+        <button class="btn btn-ghost" id="btnFsSelectAll" type="button">全选本页</button>
+        <button class="btn btn-ghost" id="btnFsClear" type="button" hidden>清空已选</button>
+      </div>
+      <ul class="fs-list" id="fsList"></ul>
+      <div class="modal-foot" style="justify-content:flex-end;">
+        <div class="modal-foot-actions">
+          <button class="btn" id="btnFsChooseDir" type="button">选当前目录</button>
+          <button class="btn btn-primary" id="btnFsConfirm" type="button" disabled>确定选择</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentStatus = null;
+    let logBufferEmpty = true;
+
+    // 页签切换
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll(".nav-tab").forEach((b) => {
+          b.setAttribute("aria-selected", String(b === btn));
+        });
+        document.querySelectorAll(".panel").forEach((p) => {
+          p.classList.toggle("active", p.id === "panel-" + tab);
+        });
+        if (tab === "dict") {
+          const t = $("targetInput").value.trim();
+          if (t && !$("dictFolderInput").value.trim()) {
+            $("dictFolderInput").value = t;
+            loadDict();
+          }
+        }
+      });
+    });
+
+    function appendLog(text, level = "info") {
+      const box = $("logBox");
+      if (logBufferEmpty) {
+        box.textContent = "";
+        logBufferEmpty = false;
+      }
+      const div = document.createElement("div");
+      div.className = "log-line " + (level || "info");
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setRunningUI(running, task, exitCode) {
+      $("btnRun").disabled = running;
+      $("btnDownloadTools").disabled = running;
+      if (running) {
+        $("jobState").textContent = "运行中：" + (task || "处理中");
+        $("jobState").style.color = "var(--accent)";
+      } else if (exitCode === 0) {
+        $("jobState").textContent = "上次任务已完成";
+        $("jobState").style.color = "var(--ok)";
+      } else if (typeof exitCode === "number") {
+        $("jobState").textContent = "上次任务失败（退出码 " + exitCode + "）";
+        $("jobState").style.color = "var(--err)";
+      } else {
+        $("jobState").textContent = "空闲";
+        $("jobState").style.color = "var(--text-muted)";
+      }
+    }
+
+    function updateLlmHint() {
+      const wantLlm = $("modeLlm").checked;
+      const hint = $("llmModeHint");
+      if (wantLlm && !(currentStatus && currentStatus.llm.has_api_key)) {
+        hint.textContent = "尚未配置 API Key，请先到「环境与接口」页填写后再开启。";
+        hint.className = "inline-note warn";
+      } else {
+        hint.textContent = "";
+        hint.className = "inline-note";
+      }
+    }
+
+    $("modeLocal").addEventListener("change", updateLlmHint);
+    $("modeLlm").addEventListener("change", updateLlmHint);
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const st = await res.json();
+        currentStatus = st;
+        $("appVersion").textContent = "v" + st.version;
+        setRunningUI(st.running, st.task, st.last_exit_code);
+
+        // 顶部缺失提醒
+        const problems = [];
+        if (!st.tools_ok) problems.push("缺少 ffmpeg 或 MKVToolNix（可在「环境与接口」一键下载）");
+        if (!st.model.ok) problems.push("缺少 Whisper 模型文件（请放入 " + st.model.path + "）");
+        const banner = $("envBanner");
+        if (problems.length) {
+          banner.textContent = "运行前提醒：" + problems.join("；");
+          banner.hidden = false;
+        } else {
+          banner.hidden = true;
+        }
+
+        // 环境列表
+        const ul = $("envList");
+        ul.innerHTML = "";
+        const addKv = (k, v, cls = "") => {
+          const li = document.createElement("li");
+          li.className = "kv-item";
+          const ks = document.createElement("span");
+          ks.className = "kv-key";
+          ks.textContent = k;
+          const vs = document.createElement("span");
+          vs.className = "kv-val " + cls;
+          vs.textContent = v;
+          li.appendChild(ks);
+          li.appendChild(vs);
+          ul.appendChild(li);
+        };
+        st.tools.forEach((t) => {
+          addKv(t.key, t.ok ? ("就绪 · " + t.source) : "未找到", t.ok ? "status-done" : "status-err");
+        });
+        addKv("Whisper 模型", st.model.ok ? ("就绪 · " + st.model.path) : ("未就绪 · " + st.model.path), st.model.ok ? "status-done" : "status-err");
+        st.python_packages.forEach((p) => {
+          addKv("Python 包 " + p.name, p.ok ? "已安装" : "缺失", p.ok ? "status-done" : "status-err");
+        });
+
+        $("btnDownloadTools").hidden = st.tools_ok;
+        $("toolDlNote").textContent = st.tools_ok ? "全部外部工具已就绪。" : "可从官方源自动下载到项目 tools/，不改动系统环境。";
+
+        // LLM 设置回填
+        $("llmEnabled").checked = Boolean(st.llm.enabled);
+        $("llmBaseUrl").value = st.llm.base_url || "https://api.deepseek.com";
+        $("llmModel").value = st.llm.model || "deepseek-flash";
+        $("llmApiKey").value = st.llm.api_key || "";
+
+        if (st.llm.enabled && st.llm.has_api_key) {
+          $("modeLlm").checked = true;
+        } else {
+          $("modeLocal").checked = true;
+        }
+        updateLlmHint();
+      } catch (err) {
+        appendLog("[X] 获取环境状态失败：" + err, "error");
+      }
+    }
+
+    function connectLogs() {
+      const es = new EventSource("/api/logs/stream");
+      es.addEventListener("log", (ev) => {
+        const d = JSON.parse(ev.data);
+        appendLog(d.text, d.level);
+      });
+      es.addEventListener("state", (ev) => {
+        const d = JSON.parse(ev.data);
+        setRunningUI(d.running, d.task, d.exit_code);
+        if (!d.running) {
+          fetchStatus();
+          if ($("targetInput").value.trim() && d.exit_code === 0) {
+            scanTarget(true);
+          }
+        }
+      });
+    }
+
+    // 网页内置多选目录/MKV 浏览器
+    let fsCurrent = "";
+    let fsParent = "";
+    let fsMode = "work"; // "work" (支持多选目录/MKV) | "dict" (单选目录)
+    let fsVisibleEntries = [];
+    const fsSelected = new Set();
+    let selectedTargets = []; // 供扫描与开始处理使用的目标列表
+
+    function getActiveTargets() {
+      const raw = $("targetInput").value.trim();
+      if (!raw) return [];
+      const parts = raw.split(";").map((s) => s.trim()).filter(Boolean);
+      return parts.length ? parts : selectedTargets;
+    }
+
+    function refreshFsConfirmUI() {
+      const count = fsSelected.size;
+      const confirmBtn = $("btnFsConfirm");
+      const clearBtn = $("btnFsClear");
+      const hasMkvs = fsVisibleEntries.some((e) => e.kind === "mkv");
+      if (fsMode === "dict") {
+        confirmBtn.hidden = true;
+        clearBtn.hidden = true;
+        $("btnFsSelectAll").hidden = true;
+        $("btnFsChooseDir").className = "btn btn-primary";
+        $("btnFsChooseDir").textContent = "选择当前文件夹";
+        return;
+      }
+      confirmBtn.hidden = false;
+      $("btnFsSelectAll").hidden = !hasMkvs;
+      $("btnFsChooseDir").className = "btn";
+      $("btnFsChooseDir").textContent = "选当前目录";
+      clearBtn.hidden = count === 0;
+      confirmBtn.disabled = count === 0;
+      confirmBtn.textContent = count > 0 ? ("确定选择（已选 " + count + " 集）") : "确定选择";
+    }
+
+    function toggleFsVideo(item, li, metaEl) {
+      if (fsSelected.has(item.path)) {
+        fsSelected.delete(item.path);
+        li.classList.remove("selected");
+        metaEl.textContent = item.size_mb.toFixed(1) + " MB";
+      } else {
+        fsSelected.add(item.path);
+        li.classList.add("selected");
+        metaEl.textContent = "已选 · " + item.size_mb.toFixed(1) + " MB";
+      }
+      refreshFsConfirmUI();
+    }
+
+    async function loadFs(pathStr) {
+      const ul = $("fsList");
+      ul.innerHTML = '<li class="empty-state">加载中...</li>';
+      try {
+        const res = await fetch("/api/fs/list?path=" + encodeURIComponent(pathStr || ""));
+        const data = await res.json();
+        if (!res.ok) {
+          ul.innerHTML = '<li class="empty-state">' + (data.error || "无法读取目录") + "</li>";
+          return;
+        }
+        fsCurrent = data.current || "";
+        fsParent = data.parent || "";
+        $("fsCurPath").textContent = fsCurrent || "此电脑（磁盘列表）";
+        $("btnFsUp").disabled = !fsCurrent;
+        $("btnFsChooseDir").disabled = !fsCurrent;
+
+        const allEntries = data.entries || [];
+        const entries = allEntries.filter((e) => fsMode === "work" || e.kind === "dir");
+        fsVisibleEntries = entries;
+        refreshFsConfirmUI();
+
+        if (!entries.length) {
+          if (fsMode === "dict") {
+            const mkvCount = allEntries.filter((e) => e.kind === "mkv").length;
+            let msg = "此目录下没有下级文件夹，点右下角「选择当前文件夹」即可选定";
+            if (data.has_dict && mkvCount > 0) {
+              msg = "已检测到人名词典（furigana_dict.txt），内含 " + mkvCount + " 个视频，点右下角「选择当前文件夹」读取";
+            } else if (data.has_dict) {
+              msg = "已检测到人名词典（furigana_dict.txt），点右下角「选择当前文件夹」读取";
+            } else if (mkvCount > 0) {
+              msg = "此目录内含 " + mkvCount + " 个视频（暂无词典文件），点右下角「选择当前文件夹」即可新建";
+            }
+            ul.innerHTML = '<li class="empty-state">' + msg + "</li>";
+          } else {
+            ul.innerHTML = '<li class="empty-state">该目录下没有子文件夹或 .mkv 文件</li>';
+          }
+          return;
+        }
+        ul.innerHTML = "";
+        entries.forEach((it) => {
+          const isSelected = it.kind === "mkv" && fsSelected.has(it.path);
+          const li = document.createElement("li");
+          li.className = "fs-item" + (isSelected ? " selected" : "");
+
+          const left = document.createElement("div");
+          left.className = "fs-left";
+          const kind = document.createElement("span");
+          kind.className = "fs-kind" + (it.kind === "mkv" ? " mkv" : "");
+          kind.textContent = it.kind === "mkv" ? "MKV" : "目录";
+          const name = document.createElement("span");
+          name.className = "fs-name";
+          name.textContent = it.name;
+          left.append(kind, name);
+
+          const meta = document.createElement("span");
+          meta.className = "fs-meta";
+          if (it.kind === "dir") {
+            meta.textContent = "进入";
+            li.addEventListener("click", () => loadFs(it.path));
+          } else {
+            meta.textContent = (isSelected ? "已选 · " : "") + it.size_mb.toFixed(1) + " MB";
+            li.addEventListener("click", () => toggleFsVideo(it, li, meta));
+          }
+
+          li.append(left, meta);
+          ul.appendChild(li);
+        });
+      } catch (err) {
+        ul.innerHTML = '<li class="empty-state">加载失败：' + err + "</li>";
+      }
+    }
+
+    function openFsModal(mode) {
+      fsMode = mode;
+      fsSelected.clear();
+      $("fsModalTitle").textContent = mode === "dict" ? "选择番剧文件夹" : "选择番剧目录或视频文件";
+      const curTargets = getActiveTargets();
+      if (mode === "work") {
+        curTargets.forEach((p) => {
+          if (/\.(mkv|mka)$/i.test(p)) fsSelected.add(p);
+        });
+      }
+      const rawSeed = mode === "dict" ? $("dictFolderInput").value.trim() : (curTargets[0] || "");
+      $("fsModal").hidden = false;
+      refreshFsConfirmUI();
+      loadFs(rawSeed);
+    }
+
+    function closeFsModal() {
+      $("fsModal").hidden = true;
+    }
+
+    function applySelectedPaths(paths) {
+      closeFsModal();
+      if (fsMode === "dict") {
+        $("dictFolderInput").value = paths[0] || "";
+        loadDict();
+        return;
+      }
+      selectedTargets = paths;
+      $("targetInput").value = paths.join("; ");
+      scanTarget(false);
+    }
+
+    $("btnPick").addEventListener("click", () => openFsModal("work"));
+    $("btnPickDict").addEventListener("click", () => openFsModal("dict"));
+    $("btnFsClose").addEventListener("click", closeFsModal);
+    $("btnFsRoot").addEventListener("click", () => loadFs(""));
+    $("btnFsUp").addEventListener("click", () => loadFs(fsParent));
+    $("btnFsSelectAll").addEventListener("click", () => {
+      const mkvs = fsVisibleEntries.filter((e) => e.kind === "mkv");
+      if (!mkvs.length) return;
+      const allChecked = mkvs.every((e) => fsSelected.has(e.path));
+      mkvs.forEach((e) => {
+        if (allChecked) fsSelected.delete(e.path);
+        else fsSelected.add(e.path);
+      });
+      loadFs(fsCurrent);
+    });
+    $("btnFsClear").addEventListener("click", () => {
+      fsSelected.clear();
+      loadFs(fsCurrent);
+    });
+    $("btnFsChooseDir").addEventListener("click", () => {
+      if (fsCurrent) applySelectedPaths([fsCurrent]);
+    });
+    $("btnFsConfirm").addEventListener("click", () => {
+      if (fsSelected.size > 0) applySelectedPaths(Array.from(fsSelected));
+    });
+    $("fsModal").addEventListener("click", (ev) => {
+      if (ev.target === $("fsModal")) closeFsModal();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !$("fsModal").hidden) closeFsModal();
+    });
+
+    async function scanTarget(silent = false) {
+      const targets = getActiveTargets();
+      if (!targets.length) {
+        if (!silent) {
+          $("scanMsg").textContent = "请先输入或浏览选择番剧目录 / MKV 文件。";
+          $("scanMsg").className = "inline-note warn";
+        }
+        return;
+      }
+      $("btnScan").disabled = true;
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targets }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          $("scanMsg").textContent = data.error || "扫描失败";
+          $("scanMsg").className = "inline-note err";
+          return;
+        }
+        $("scanMsg").textContent = "";
+        $("scanSummary").textContent = "共 " + data.total + " 集 · 待处理 " + data.todo + " 集 · 已有日语轨跳过 " + data.skipped + " 集";
+        if (!$("dictFolderInput").value.trim()) {
+          $("dictFolderInput").value = data.folder;
+        }
+        const wrap = $("scanListWrap");
+        if (!data.items.length) {
+          wrap.innerHTML = '<div class="empty-state">该目录下没有找到 .mkv 文件。</div>';
+          return;
+        }
+        const table = document.createElement("table");
+        table.innerHTML = '<thead><tr><th>文件名</th><th class="num-col">大小</th><th style="width:92px;">状态</th></tr></thead><tbody></tbody>';
+        const tbody = table.querySelector("tbody");
+        data.items.forEach((it) => {
+          const tr = document.createElement("tr");
+          const tdName = document.createElement("td");
+          tdName.className = "file-name";
+          tdName.textContent = it.name;
+          const tdSize = document.createElement("td");
+          tdSize.className = "num-col";
+          tdSize.textContent = it.size_mb.toFixed(1) + " MB";
+          const tdSt = document.createElement("td");
+          tdSt.className = "status-cell " + (it.status === "todo" ? "status-todo" : "status-done");
+          tdSt.textContent = it.status === "todo" ? "待处理" : "已有日语轨";
+          tr.append(tdName, tdSize, tdSt);
+          tbody.appendChild(tr);
+        });
+        const tw = document.createElement("div");
+        tw.className = "table-wrap";
+        tw.appendChild(table);
+        wrap.innerHTML = "";
+        wrap.appendChild(tw);
+      } finally {
+        $("btnScan").disabled = false;
+      }
+    }
+
+    $("btnScan").addEventListener("click", () => scanTarget(false));
+
+    $("btnRun").addEventListener("click", async () => {
+      const targets = getActiveTargets();
+      if (!targets.length) {
+        $("scanMsg").textContent = "请先填写或浏览选择目标路径。";
+        $("scanMsg").className = "inline-note warn";
+        return;
+      }
+      const useLlm = $("modeLlm").checked;
+      if (useLlm && !(currentStatus && currentStatus.llm.has_api_key)) {
+        $("scanMsg").textContent = "当前未配置 API Key，请先到「环境与接口」页填写，或切回纯本地离线模式。";
+        $("scanMsg").className = "inline-note warn";
+        return;
+      }
+      logBufferEmpty = true;
+      $("logBox").textContent = "正在启动任务...";
+      const res = await fetch("/api/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targets,
+          use_furigana: $("optFurigana").checked,
+          keep_srt: $("optKeepSrt").checked,
+          use_llm: useLlm,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("scanMsg").textContent = data.error || "启动失败";
+        $("scanMsg").className = "inline-note err";
+      } else {
+        $("scanMsg").textContent = "";
+      }
+    });
+
+    $("btnDownloadTools").addEventListener("click", async () => {
+      logBufferEmpty = true;
+      $("logBox").textContent = "开始下载外部工具...";
+      document.querySelector('.nav-tab[data-tab="work"]').click();
+      await fetch("/api/tools/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    });
+
+    const EYE_OPEN_SVG = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>';
+    const EYE_OFF_SVG = '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>';
+
+    $("btnToggleKey").addEventListener("click", () => {
+      const input = $("llmApiKey");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      $("eyeIcon").innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    });
+
+    $("btnSaveLlm").addEventListener("click", async () => {
+      const msg = $("llmSaveMsg");
+      const res = await fetch("/api/settings/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: $("llmEnabled").checked,
+          base_url: $("llmBaseUrl").value.trim(),
+          model: $("llmModel").value.trim(),
+          api_key: $("llmApiKey").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.textContent = data.error || "保存失败";
+        msg.className = "inline-note err";
+        return;
+      }
+      msg.textContent = "已保存";
+      msg.className = "inline-note ok";
+      await fetchStatus();
+    });
+
+    function createDictRow(surface = "", reading = "") {
+      const row = document.createElement("div");
+      row.className = "kv-editor-row";
+      const inKey = document.createElement("input");
+      inKey.type = "text";
+      inKey.placeholder = "例如：小玉";
+      inKey.value = surface;
+      inKey.dataset.role = "surface";
+
+      const inVal = document.createElement("input");
+      inVal.type = "text";
+      inVal.placeholder = "例如：たま";
+      inVal.value = reading;
+      inVal.dataset.role = "reading";
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-danger-ghost";
+      btnDel.textContent = "删除";
+      btnDel.addEventListener("click", () => {
+        row.remove();
+        if (!$("dictRows").children.length) {
+          $("dictRows").appendChild(createDictRow());
+        }
+      });
+
+      row.append(inKey, inVal, btnDel);
+      return row;
+    }
+
+    function renderDictRows(entries) {
+      const box = $("dictRows");
+      box.innerHTML = "";
+      if (!entries || !entries.length) {
+        box.appendChild(createDictRow());
+        return;
+      }
+      entries.forEach((e) => box.appendChild(createDictRow(e.surface || "", e.reading || "")));
+    }
+
+    function renderCandidates(cands) {
+      const ul = $("candList");
+      ul.innerHTML = "";
+      if (!cands || !cands.length) {
+        ul.innerHTML = '<li class="empty-state">当前目录暂无未录入的候选专有名词。</li>';
+        return;
+      }
+      cands.forEach((c) => {
+        const li = document.createElement("li");
+        li.className = "cand-item";
+        const main = document.createElement("div");
+        main.className = "cand-main";
+        const w = document.createElement("div");
+        w.className = "cand-word";
+        w.textContent = c.surface;
+        const sub = document.createElement("div");
+        sub.className = "cand-sub";
+        sub.textContent = (c.reading ? ("参考读音：" + c.reading) : "未识别读音") + (c.note ? (" · " + c.note) : "");
+        main.append(w, sub);
+
+        const btnAdd = document.createElement("button");
+        btnAdd.type = "button";
+        btnAdd.className = "btn";
+        btnAdd.textContent = "加入";
+        btnAdd.addEventListener("click", () => {
+          const box = $("dictRows");
+          // 如果只有一行空行，直接填到那一行
+          const rows = Array.from(box.querySelectorAll(".kv-editor-row"));
+          const emptyRow = rows.find((r) => !r.querySelector('[data-role="surface"]').value.trim() && !r.querySelector('[data-role="reading"]').value.trim());
+          if (emptyRow) {
+            emptyRow.querySelector('[data-role="surface"]').value = c.surface;
+            emptyRow.querySelector('[data-role="reading"]').value = c.reading || "";
+            emptyRow.querySelector('[data-role="reading"]').focus();
+          } else {
+            const nr = createDictRow(c.surface, c.reading || "");
+            box.appendChild(nr);
+            nr.querySelector('[data-role="reading"]').focus();
+          }
+          li.remove();
+          if (!ul.children.length) {
+            ul.innerHTML = '<li class="empty-state">候选词已全部移入左侧，记得点击「保存词典」。</li>';
+          }
+        });
+
+        li.append(main, btnAdd);
+        ul.appendChild(li);
+      });
+    }
+
+    function collectDictEntries() {
+      return Array.from($("dictRows").querySelectorAll(".kv-editor-row")).map((row) => ({
+        surface: row.querySelector('[data-role="surface"]').value.trim(),
+        reading: row.querySelector('[data-role="reading"]').value.trim(),
+      })).filter((e) => e.surface && e.reading);
+    }
+
+    async function loadDict() {
+      const folder = $("dictFolderInput").value.trim();
+      if (!folder) return;
+      const res = await fetch("/api/dict?folder=" + encodeURIComponent(folder));
+      const data = await res.json();
+      if (!res.ok) {
+        $("dictPathHint").textContent = data.error || "读取失败";
+        $("dictPathHint").className = "inline-note err";
+        return;
+      }
+      $("dictPathHint").textContent = data.exists
+        ? ("已加载：" + data.path + "（" + (data.entries || []).length + " 条）")
+        : ("该目录尚无词典，保存后将新建：" + data.path);
+      $("dictPathHint").className = "inline-note";
+      renderDictRows(data.entries || []);
+      renderCandidates(data.candidates || []);
+      $("dictSaveMsg").textContent = "";
+    }
+
+    $("btnAddDictRow").addEventListener("click", () => {
+      const nr = createDictRow();
+      $("dictRows").appendChild(nr);
+      nr.querySelector('[data-role="surface"]').focus();
+    });
+
+    $("btnLoadDict").addEventListener("click", loadDict);
+
+    $("btnSaveDict").addEventListener("click", async () => {
+      const folder = $("dictFolderInput").value.trim();
+      const msg = $("dictSaveMsg");
+      if (!folder) {
+        msg.textContent = "请先填写番剧文件夹路径";
+        msg.className = "inline-note warn";
+        return;
+      }
+      const entries = collectDictEntries();
+      const res = await fetch("/api/dict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder, entries }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.textContent = data.error || "保存失败";
+        msg.className = "inline-note err";
+        return;
+      }
+      renderDictRows(data.entries || []);
+      renderCandidates(data.candidates || []);
+      msg.textContent = "已保存 " + (data.entries || []).length + " 条词典";
+      msg.className = "inline-note ok";
+    });
+
+    renderDictRows([]);
+    fetchStatus();
+    connectLogs();
+  </script>
+</body>
+</html>
