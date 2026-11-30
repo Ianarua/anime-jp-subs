@@ -1196,10 +1196,10 @@
       <div class="workspace-grid">
         <div class="sheet">
           <div class="section">
-            <h2>选择番剧目录或单个 MKV</h2>
+            <h2>选择番剧目录或视频文件</h2>
             <label class="field-label" for="targetInput" style="margin-top:12px;">目标路径</label>
             <div class="path-row">
-              <input type="text" id="targetInput" placeholder="例如 D:\Anime\2026.10 或单集 .mkv 路径" autocomplete="off">
+              <input type="text" id="targetInput" placeholder="例如 D:\Anime\2026.10 或单个视频路径" autocomplete="off">
               <button class="btn" id="btnPick" type="button">浏览</button>
               <button class="btn" id="btnScan" type="button">扫描</button>
             </div>
@@ -1433,6 +1433,22 @@
         <div class="modal-foot-actions">
           <button class="btn" id="btnFsChooseDir" type="button">选当前目录</button>
           <button class="btn btn-primary" id="btnFsConfirm" type="button" disabled>确定选择</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 非 MKV 视频无损转换确认弹窗 -->
+  <div id="convertModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="convertModalTitle">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-head">
+        <h3 class="modal-title" id="convertModalTitle">确认无损转换为 MKV</h3>
+      </div>
+      <div style="padding:18px 20px;line-height:1.65;color:var(--text);" id="convertModalBody"></div>
+      <div class="modal-foot" style="justify-content:flex-end;">
+        <div class="modal-foot-actions">
+          <button class="btn" id="btnConvertCancel" type="button">取消</button>
+          <button class="btn btn-primary" id="btnConvertOk" type="button">确认转换并开始</button>
         </div>
       </div>
     </div>
@@ -1769,11 +1785,14 @@
       return parts.length ? parts : selectedTargets;
     }
 
+    const VIDEO_EXT_RE = /\.(mkv|mka|mp4|mov|m4v|ts|webm|avi|flv)$/i;
+    const isVideoEntry = (e) => e && (e.kind === "mkv" || e.kind === "video");
+
     function refreshFsConfirmUI() {
       const count = fsSelected.size;
       const confirmBtn = $("btnFsConfirm");
       const clearBtn = $("btnFsClear");
-      const hasMkvs = fsVisibleEntries.some((e) => e.kind === "mkv");
+      const hasVideos = fsVisibleEntries.some(isVideoEntry);
       if (fsMode === "dict") {
         confirmBtn.hidden = true;
         clearBtn.hidden = true;
@@ -1783,7 +1802,7 @@
         return;
       }
       confirmBtn.hidden = false;
-      $("btnFsSelectAll").hidden = !hasMkvs;
+      $("btnFsSelectAll").hidden = !hasVideos;
       $("btnFsChooseDir").className = "btn";
       $("btnFsChooseDir").textContent = "选当前目录";
       clearBtn.hidden = count === 0;
@@ -1827,32 +1846,33 @@
 
         if (!entries.length) {
           if (fsMode === "dict") {
-            const mkvCount = allEntries.filter((e) => e.kind === "mkv").length;
+            const vidCount = allEntries.filter(isVideoEntry).length;
             let msg = "此目录下没有下级文件夹，点右下角「选择当前文件夹」即可选定";
-            if (data.has_dict && mkvCount > 0) {
-              msg = "已检测到人名词典（furigana_dict.txt），内含 " + mkvCount + " 个视频，点右下角「选择当前文件夹」读取";
+            if (data.has_dict && vidCount > 0) {
+              msg = "已检测到人名词典（furigana_dict.txt），内含 " + vidCount + " 个视频，点右下角「选择当前文件夹」读取";
             } else if (data.has_dict) {
               msg = "已检测到人名词典（furigana_dict.txt），点右下角「选择当前文件夹」读取";
-            } else if (mkvCount > 0) {
-              msg = "此目录内含 " + mkvCount + " 个视频（暂无词典文件），点右下角「选择当前文件夹」即可新建";
+            } else if (vidCount > 0) {
+              msg = "此目录内含 " + vidCount + " 个视频（暂无词典文件），点右下角「选择当前文件夹」即可新建";
             }
             ul.innerHTML = '<li class="empty-state">' + msg + "</li>";
           } else {
-            ul.innerHTML = '<li class="empty-state">该目录下没有子文件夹或 .mkv 文件</li>';
+            ul.innerHTML = '<li class="empty-state">该目录下没有子文件夹或视频文件</li>';
           }
           return;
         }
         ul.innerHTML = "";
         entries.forEach((it) => {
-          const isSelected = it.kind === "mkv" && fsSelected.has(it.path);
+          const isVid = isVideoEntry(it);
+          const isSelected = isVid && fsSelected.has(it.path);
           const li = document.createElement("li");
           li.className = "fs-item" + (isSelected ? " selected" : "");
 
           const left = document.createElement("div");
           left.className = "fs-left";
           const kind = document.createElement("span");
-          kind.className = "fs-kind" + (it.kind === "mkv" ? " mkv" : "");
-          kind.textContent = it.kind === "mkv" ? "MKV" : "目录";
+          kind.className = "fs-kind" + (isVid ? " mkv" : "");
+          kind.textContent = isVid ? (it.ext || "MKV") : "目录";
           const name = document.createElement("span");
           name.className = "fs-name";
           name.textContent = it.name;
@@ -1883,7 +1903,7 @@
       const curTargets = getActiveTargets();
       if (mode === "work") {
         curTargets.forEach((p) => {
-          if (/\.(mkv|mka)$/i.test(p)) fsSelected.add(p);
+          if (VIDEO_EXT_RE.test(p)) fsSelected.add(p);
         });
       }
       const rawSeed = mode === "dict" ? $("dictFolderInput").value.trim() : (curTargets[0] || "");
@@ -1915,10 +1935,10 @@
     $("btnFsRoot").addEventListener("click", () => loadFs(""));
     $("btnFsUp").addEventListener("click", () => loadFs(fsParent));
     $("btnFsSelectAll").addEventListener("click", () => {
-      const mkvs = fsVisibleEntries.filter((e) => e.kind === "mkv");
-      if (!mkvs.length) return;
-      const allChecked = mkvs.every((e) => fsSelected.has(e.path));
-      mkvs.forEach((e) => {
+      const vids = fsVisibleEntries.filter(isVideoEntry);
+      if (!vids.length) return;
+      const allChecked = vids.every((e) => fsSelected.has(e.path));
+      vids.forEach((e) => {
         if (allChecked) fsSelected.delete(e.path);
         else fsSelected.add(e.path);
       });
@@ -1938,14 +1958,17 @@
       if (ev.target === $("fsModal")) closeFsModal();
     });
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && !$("fsModal").hidden) closeFsModal();
+      if (ev.key === "Escape") {
+        if (!$("convertModal").hidden) closeConvertModal();
+        else if (!$("fsModal").hidden) closeFsModal();
+      }
     });
 
     async function scanTarget(silent = false) {
       const targets = getActiveTargets();
       if (!targets.length) {
         if (!silent) {
-          $("scanMsg").textContent = "请先输入或浏览选择番剧目录 / MKV 文件。";
+          $("scanMsg").textContent = "请先输入或浏览选择番剧目录 / 视频文件。";
           $("scanMsg").className = "inline-note warn";
         }
         return;
@@ -1965,13 +1988,15 @@
         }
         $("scanMsg").textContent = "";
         $("scanSummary").textContent = "共 " + data.total + " 集 · 待处理 " + data.todo + " 集 · 已有日语轨跳过 " + data.skipped + " 集";
+        lastScanTargetsKey = targets.join(";");
+        lastScanNonMkvTodo = Number(data.non_mkv_todo || 0);
         lastScannedFolders = Array.isArray(data.folders) && data.folders.length ? data.folders : (data.folder ? [data.folder] : []);
         if (!dictCustomPinned && !recentProcessedFolders.length && lastScannedFolders.length) {
           $("dictFolderInput").value = lastScannedFolders[0];
         }
         const wrap = $("scanListWrap");
         if (!data.items.length) {
-          wrap.innerHTML = '<div class="empty-state">该目录下没有找到 .mkv 文件。</div>';
+          wrap.innerHTML = '<div class="empty-state">该目录下没有找到视频文件。</div>';
           return;
         }
         const table = document.createElement("table");
@@ -2003,6 +2028,45 @@
 
     $("btnScan").addEventListener("click", () => scanTarget(false));
 
+    let lastScanTargetsKey = "";
+    let lastScanNonMkvTodo = 0;
+    let pendingProcessPayload = null;
+
+    function closeConvertModal() {
+      $("convertModal").hidden = true;
+      pendingProcessPayload = null;
+    }
+
+    async function launchProcess(payload) {
+      logBufferEmpty = true;
+      $("logBox").textContent = "正在启动任务...";
+      const res = await fetch("/api/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("scanMsg").textContent = data.error || "启动失败";
+        $("scanMsg").className = "inline-note err";
+      } else {
+        $("scanMsg").textContent = "";
+        if (Array.isArray(data.folders) && data.folders.length) {
+          dictCustomPinned = false;
+        }
+      }
+    }
+
+    $("btnConvertCancel").addEventListener("click", closeConvertModal);
+    $("convertModal").addEventListener("click", (ev) => {
+      if (ev.target === $("convertModal")) closeConvertModal();
+    });
+    $("btnConvertOk").addEventListener("click", async () => {
+      const payload = pendingProcessPayload;
+      closeConvertModal();
+      if (payload) await launchProcess(payload);
+    });
+
     $("btnRun").addEventListener("click", async () => {
       const targets = getActiveTargets();
       if (!targets.length) {
@@ -2016,28 +2080,46 @@
         $("scanMsg").className = "inline-note warn";
         return;
       }
-      logBufferEmpty = true;
-      $("logBox").textContent = "正在启动任务...";
-      const res = await fetch("/api/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targets,
-          use_furigana: $("optFurigana").checked,
-          keep_srt: $("optKeepSrt").checked,
-          use_llm: useLlm,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        $("scanMsg").textContent = data.error || "启动失败";
-        $("scanMsg").className = "inline-note err";
+
+      const payload = {
+        targets,
+        use_furigana: $("optFurigana").checked,
+        keep_srt: $("optKeepSrt").checked,
+        use_llm: useLlm,
+      };
+
+      // 检查待处理目标里是否包含非 MKV 视频（如 .mp4）
+      let nonMkvCount = 0;
+      const key = targets.join(";");
+      if (key === lastScanTargetsKey) {
+        nonMkvCount = lastScanNonMkvTodo;
       } else {
-        $("scanMsg").textContent = "";
-        if (Array.isArray(data.folders) && data.folders.length) {
-          dictCustomPinned = false;
+        try {
+          const sr = await fetch("/api/scan", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ targets }),
+          });
+          if (sr.ok) {
+            const sd = await sr.json();
+            lastScanTargetsKey = key;
+            lastScanNonMkvTodo = Number(sd.non_mkv_todo || 0);
+            nonMkvCount = lastScanNonMkvTodo;
+          }
+        } catch (_err) {
+          nonMkvCount = targets.filter((p) => VIDEO_EXT_RE.test(p) && !/\.mkv$/i.test(p)).length;
         }
       }
+
+      if (nonMkvCount > 0) {
+        pendingProcessPayload = payload;
+        $("convertModalBody").textContent =
+          "选中的目标包含 " + nonMkvCount + " 个非 MKV 视频文件。为无损内封带平假名注音样式的 ASS 字幕，这些视频将被无损转封装为 .mkv（画质音质零重编码，原文件会移入回收站）。确定继续吗？";
+        $("convertModal").hidden = false;
+        return;
+      }
+
+      await launchProcess(payload);
     });
 
     $("btnDownloadTools").addEventListener("click", async () => {

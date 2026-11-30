@@ -2,9 +2,9 @@
 
 [简体中文](README.md) | **English**
 
-Automatically generate **Japanese subtitles with hiragana furigana (for both Kanji and Katakana)** for downloaded Japanese anime `.mkv` files and losslessly mux them back into the original video in a single pass.
+Automatically generate **Japanese subtitles with hiragana furigana (for both Kanji and Katakana)** for anime and losslessly mux them into `.mkv` in a single pass.
 
-Episodes that already contain a Japanese subtitle track are skipped automatically, with zero video or audio re-encoding.
+Supports common video formats including `.mkv`, `.mp4`, `.mov`, and `.ts`. Episodes that already contain a Japanese subtitle track are skipped automatically, with zero video or audio re-encoding (non-MKV files are losslessly remuxed to `.mkv` after confirmation, and originals are moved to the Recycle Bin).
 
 ![Japanese subtitles with hiragana furigana preview](docs/images/subtitle-preview.jpg)
 
@@ -36,10 +36,10 @@ Double-click **`start.bat`** in the project root folder:
 
 ---
 
-## Web UI Overview
+## Feature Overview
 
 ### Subtitle Processing
-Pick an entire anime/season folder or multi-select specific `.mkv` episodes inside the built-in browser.
+Pick an entire anime/season folder or multi-select specific video files inside the built-in browser; if non-MKV videos are included, a confirmation dialog appears before losslessly remuxing them to `.mkv`.
 
 ![Subtitle processing workspace](docs/images/webui-work.png)
 
@@ -52,7 +52,7 @@ Shows live GPU / CUDA and cuBLAS runtime status along with a per-file checklist 
 
 ## Series Name Dictionary (`furigana_dict.txt`)
 
-- **Silent First-Run Pre-Seeding**: On a new anime folder's first run (when no dictionary exists yet), the tool silently queries Bangumi using the `.mkv` filename and folder name to pre-populate main character surnames, given names, and hiragana readings (never overwrites an existing dictionary).
+- **Silent First-Run Pre-Seeding**: On a new anime folder's first run (when no dictionary exists yet), the tool silently queries Bangumi using the video filename and folder name to pre-populate main character surnames, given names, and hiragana readings (never overwrites an existing dictionary).
 - **Candidate Review**: After processing a show, high-frequency Kanji proper-noun candidates are collected automatically. Click **"Review Name Dictionary →"** in the log header (or switch to the Name Dictionary tab) to jump straight to the show you just processed, then click **"Add"** to move candidates into the key-value editor to refine their readings.
 
 ---
@@ -65,7 +65,7 @@ A: Right-click PotPlayer → Subtitles → uncheck **"Ignore ASS/SSA subtitle st
 **Q: I have an NVIDIA GPU, why does "Environment & API" warn that it will fall back to CPU?**  
 A: When only the GPU driver is installed without CUDA Toolkit, `ctranslate2` may be missing `cublas64_12.dll` / `cublasLt64_12.dll`. Run `pip install nvidia-cublas-cu12` inside `.venv`, or place those two DLLs into the `ctranslate2` directory shown in the UI and restart.
 
-**Q: Why did the final step fail with Access Denied (`WinError 5`) when replacing the `.mkv`?**  
+**Q: Why did the final step fail with Access Denied (`WinError 5`) when replacing the original video?**  
 A: Usually a BitTorrent client (such as qBittorrent) is seeding and locking the file handle. Pause that torrent before processing.
 
 ---

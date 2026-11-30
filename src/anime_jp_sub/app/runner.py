@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import shutil
 import sys
 import tempfile
 import time
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,21 +45,57 @@ from ..tools import ToolRegistry, ensure_tools
 
 log = logging.getLogger(__name__)
 
+VIDEO_EXTS: tuple[str, ...] = (".mkv", ".mp4", ".mov", ".m4v", ".ts", ".webm", ".avi", ".flv")
+
+
+def is_video_file(p: Path) -> bool:
+    return p.is_file() and p.suffix.lower() in VIDEO_EXTS and ".jp." not in p.name and ".jpc." not in p.name
+
+
+def _send_to_recycle_bin(path: Path) -> bool:
+    """在 Windows 下将文件安全移入回收站（纯标准库 ctypes，绝不永久删除）。"""
+    if os.name != "nt":
+        return False
+    try:
+        class _SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", wintypes.HWND),
+                ("wFunc", wintypes.UINT),
+                ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR),
+                ("fFlags", ctypes.c_ushort),
+                ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", wintypes.LPCWSTR),
+            ]
+
+        op = _SHFILEOPSTRUCTW()
+        op.wFunc = 3  # FO_DELETE
+        op.pFrom = str(path.resolve()) + "\0\0"
+        op.fFlags = 0x0040 | 0x0010 | 0x0004  # FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT
+        res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return res == 0 and not op.fAnyOperationsAborted and not path.exists()
+    except Exception:  # noqa: BLE001
+        return False
+
 
 def collect_mkvs(tools: ToolRegistry, target: Path) -> tuple[list[Path], list[Path], int]:
-    """扫描单个目标目录或单集，返回 (全部 mkv, 待处理列表, 已有日语轨跳过数)。"""
+    """扫描单个目标目录或单集视频，返回 (全部视频, 待处理列表, 已有日语轨跳过数)。"""
     return collect_mkvs_many(tools, [target])
 
 
 def collect_mkvs_many(tools: ToolRegistry, targets: list[Path]) -> tuple[list[Path], list[Path], int]:
-    """扫描一个或多个目标（目录/单集混选均可），去重后返回 (全部 mkv, 待处理列表, 跳过数)。"""
+    """扫描一个或多个目标（目录/单集混选均可，支持 mkv 及常见视频格式），去重后返回 (全部, 待处理, 跳过数)。"""
     seen: set[Path] = set()
     candidates: list[Path] = []
     for raw in targets:
         t = Path(raw)
-        found = [t] if (t.is_file() and t.suffix.lower() in (".mkv", ".mka")) else sorted(
-            p for p in t.rglob("*.mkv") if p.is_file()
-        )
+        if t.is_file():
+            found = [t] if (t.suffix.lower() in VIDEO_EXTS or t.suffix.lower() == ".mka") else []
+        elif t.is_dir():
+            found = sorted((p for p in t.rglob("*") if is_video_file(p)), key=lambda x: str(x).lower())
+        else:
+            found = []
         for p in found:
             key = p.resolve()
             if key not in seen:
@@ -66,11 +104,16 @@ def collect_mkvs_many(tools: ToolRegistry, targets: list[Path]) -> tuple[list[Pa
 
     todo: list[Path] = []
     skipped = 0
-    for mkv in candidates:
-        if has_jp_subtitle(tools, mkv):
+    for vid in candidates:
+        if vid.suffix.lower() != ".mkv":
+            sibling_mkv = vid.with_suffix(".mkv")
+            if sibling_mkv.is_file() and has_jp_subtitle(tools, sibling_mkv):
+                skipped += 1
+                continue
+        if has_jp_subtitle(tools, vid):
             skipped += 1
         else:
-            todo.append(mkv)
+            todo.append(vid)
     return candidates, todo, skipped
 
 
@@ -274,11 +317,18 @@ def _process_one(
         if problems:
             raise RuntimeError("内封后自检未通过: " + "; ".join(problems))
 
-        # 6. 自检通过后原子替换原文件
+        # 6. 自检通过后原子替换（非 mkv 视频无损转为同名 .mkv，原文件安全移入回收站）
         _check_cancel(cancel_event)
-        os.replace(out_mkv, mkv)
+        is_remux = mkv.suffix.lower() != ".mkv"
+        final_mkv = mkv.with_suffix(".mkv") if is_remux else mkv
+        os.replace(out_mkv, final_mkv)
         _emit("verify", "自检替换", 100)
-        log.info("  替换完成 √ [自检] jpn + Japanese 已确认，音视频无损 stream copy")
+        if is_remux:
+            recycled = _send_to_recycle_bin(mkv)
+            tail = f"原 {mkv.name} 已移入回收站" if recycled else f"原 {mkv.name} 已保留"
+            log.info("  无损转封装完成 -> %s √ [自检] jpn + Japanese 已确认（%s）", final_mkv.name, tail)
+        else:
+            log.info("  替换完成 √ [自检] jpn + Japanese 已确认，音视频无损 stream copy")
 
     return EpisodeResult(mkv.name, ok=True, elapsed_s=time.monotonic() - t_ep, line_count=n_lines), lines
 

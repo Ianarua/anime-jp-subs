@@ -247,12 +247,12 @@ def _resolve_anime_folders(targets: list[Path]) -> list[str]:
         if t.is_file():
             _add(t.parent)
         elif t.is_dir():
-            mkvs = sorted(
-                (p for p in t.rglob("*.mkv") if ".jp." not in p.name and ".jpc." not in p.name),
+            vids = sorted(
+                (p for p in t.rglob("*") if runner.is_video_file(p)),
                 key=lambda x: str(x).lower(),
             )
-            if mkvs:
-                for m in mkvs:
+            if vids:
+                for m in vids:
                     _add(m.parent)
             else:
                 _add(t)
@@ -304,9 +304,17 @@ def list_fs_entries(path_str: str = "") -> dict[str, Any]:
                     if child.name.startswith(".") or child.name in ("$RECYCLE.BIN", "System Volume Information"):
                         continue
                     dirs.append({"name": child.name, "path": str(child), "kind": "dir"})
-                elif child.is_file() and child.suffix.lower() in (".mkv", ".mka"):
+                elif child.is_file() and (child.suffix.lower() in runner.VIDEO_EXTS or child.suffix.lower() == ".mka"):
                     size_mb = round(child.stat().st_size / 1_048_576, 1)
-                    files.append({"name": child.name, "path": str(child), "kind": "mkv", "size_mb": size_mb})
+                    suf = child.suffix.lower()
+                    kind = "mkv" if suf in (".mkv", ".mka") else "video"
+                    files.append({
+                        "name": child.name,
+                        "path": str(child),
+                        "kind": kind,
+                        "ext": suf.lstrip(".").upper(),
+                        "size_mb": size_mb,
+                    })
             except OSError:
                 continue
     except PermissionError as exc:
@@ -485,17 +493,20 @@ def make_handler(state: WebState):
                         "name": p.name,
                         "path": str(p),
                         "folder": str(p.parent),
+                        "ext": p.suffix.lower(),
                         "size_mb": size_mb,
                         "status": "todo" if p in todo_set else "done",
                     })
                 folders = _resolve_anime_folders(targets)
                 folder = Path(folders[0]) if folders else (first if first.is_dir() else first.parent)
+                non_mkv_todo = sum(1 for p in todo if p.suffix.lower() != ".mkv")
                 self._send_json({
                     "targets": [str(t) for t in targets],
                     "folder": str(folder),
                     "folders": folders,
                     "total": len(cands),
                     "todo": len(todo),
+                    "non_mkv_todo": non_mkv_todo,
                     "skipped": skipped,
                     "has_dict": (folder / DICT_NAME).is_file(),
                     "items": items,
