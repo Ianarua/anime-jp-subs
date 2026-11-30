@@ -59,6 +59,9 @@ Shows live GPU / CUDA and cuBLAS runtime status along with a per-file checklist 
 
 ## Q&A
 
+**Q: Is an LLM API required, and how much does it cost?**  
+A: Not required—the entire pipeline works locally by default. When enabled, the LLM only lightly polishes homophone typos and proper nouns in the local Whisper transcript (fixing only a few misheard words), so token usage is low (around ¥0.01–0.03 / under $0.005 per episode with DeepSeek during off-peak hours).
+
 **Q: In PotPlayer, why are all the furigana readings piled up at the bottom of the screen instead of sitting above the Kanji?**  
 A: Right-click PotPlayer → Subtitles → uncheck **"Ignore ASS/SSA subtitle styles"**.
 
