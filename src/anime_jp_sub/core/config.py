@@ -251,13 +251,65 @@ def load_config(folder: Path | None = None) -> AppConfig:
     return AppConfig(paths=paths, asr=asr, segment=segment, furigana=furigana, llm=llm)
 
 
+_PROVIDER_URL_HINTS: tuple[tuple[str, str], ...] = (
+    ("deepseek", "api.deepseek.com"),
+    ("openai", "api.openai.com"),
+    ("gemini", "generativelanguage.googleapis.com"),
+    ("qwen", "dashscope.aliyuncs.com"),
+    ("zhipu", "open.bigmodel.cn"),
+    ("kimi", "api.moonshot.cn"),
+    ("ark", "ark.cn-beijing.volces.com"),
+    ("siliconflow", "api.siliconflow.cn"),
+    ("openrouter", "openrouter.ai"),
+    ("ollama", "11434"),
+)
+
+
+def infer_llm_provider(base_url: str) -> str:
+    low = (base_url or "").strip().lower()
+    for pid, needle in _PROVIDER_URL_HINTS:
+        if needle in low:
+            return pid
+    return "custom"
+
+
+def load_llm_profiles() -> dict[str, dict[str, str]]:
+    """读取各供应商独立保存的 LLM 配置段 [llm.<provider>]（兼容旧版单 [llm] 配置）。"""
+    raw = _read_raw_ini(None)
+    profiles: dict[str, dict[str, str]] = {}
+    for sec_name, vals in raw.items():
+        if not sec_name.startswith("llm."):
+            continue
+        pid = sec_name[4:].strip().lower()
+        if not pid:
+            continue
+        profiles[pid] = {
+            "base_url": vals.get("base_url", "").strip().rstrip("/"),
+            "model": vals.get("model", "").strip(),
+            "api_key": vals.get("api_key", "").strip(),
+        }
+
+    # 兼容已有单一 [llm] 段：仅回填到其对应供应商，绝不串到其他供应商
+    cfg = load_config()
+    if cfg.llm.api_key:
+        active_pid = infer_llm_provider(cfg.llm.base_url)
+        if active_pid not in profiles or not profiles[active_pid].get("api_key"):
+            profiles[active_pid] = {
+                "base_url": cfg.llm.base_url,
+                "model": cfg.llm.model,
+                "api_key": cfg.llm.api_key,
+            }
+    return profiles
+
+
 def save_llm_preference(
     enabled: bool,
     api_key: str = "",
     base_url: str = "https://api.deepseek.com",
     model: str = "deepseek-flash",
+    provider: str = "",
 ) -> Path | None:
-    """把用户的 LLM 选择写入项目根目录的 config.ini（不覆盖其他配置段）。"""
+    """把用户的 LLM 选择写入项目根目录的 config.ini（不覆盖其他配置段，并按供应商隔离存储）。"""
     root = project_root()
     if root is None:
         return None
@@ -271,12 +323,25 @@ def save_llm_preference(
     if not parser.has_section("llm"):
         parser.add_section("llm")
     parser.set("llm", "enabled", "true" if enabled else "false")
-    if enabled and api_key:
-        parser.set("llm", "base_url", base_url)
-        parser.set("llm", "api_key", api_key)
-        parser.set("llm", "model", model)
+    clean_url = (base_url or "").strip().rstrip("/")
+    clean_model = (model or "").strip()
+    clean_key = (api_key or "").strip()
+    if enabled and clean_key:
+        parser.set("llm", "base_url", clean_url)
+        parser.set("llm", "api_key", clean_key)
+        parser.set("llm", "model", clean_model)
         parser.set("llm", "batch_size", "100")
         parser.set("llm", "disable_thinking", "true")
+
+    pid = (provider or "").strip().lower() or infer_llm_provider(clean_url)
+    if pid and clean_url and (clean_key or pid == "ollama"):
+        sec = f"llm.{pid}"
+        if not parser.has_section(sec):
+            parser.add_section(sec)
+        parser.set(sec, "base_url", clean_url)
+        parser.set(sec, "model", clean_model)
+        parser.set(sec, "api_key", clean_key)
+
     with cfg_path.open("w", encoding="utf-8") as f:
         parser.write(f)
     return cfg_path

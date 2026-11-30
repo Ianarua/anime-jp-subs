@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any, Callable
 
 from ..asr import WhisperTranscriber, check_model, polish_subtitles, segment_transcript
 from ..core.config import AppConfig, LlmConfig, load_config, save_llm_preference
@@ -24,7 +25,7 @@ from ..media import (
     probe_media,
     verify_muxed,
 )
-from ..core.models import EpisodeResult, SubtitleLine
+from ..core.models import EpisodeResult, JobCancelledError, SubtitleLine
 from ..subtitle import (
     DICT_NAME,
     JapaneseTokenizer,
@@ -147,6 +148,11 @@ def _resolve_llm_interactive(cfg: LlmConfig, use_llm: bool) -> LlmConfig:
     return cfg
 
 
+def _check_cancel(cancel_event: Any) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise JobCancelledError("任务已取消")
+
+
 def _process_one(
     mkv: Path,
     base_cfg: AppConfig,
@@ -156,12 +162,20 @@ def _process_one(
     keep_srt: bool,
     use_furigana: bool,
     llm_cfg: LlmConfig,
+    cancel_event: Any = None,
+    stage_cb: Callable[[str, str, int], None] | None = None,
 ) -> tuple[EpisodeResult, list[SubtitleLine]]:
+    def _emit(stage: str, label: str, pct: int) -> None:
+        if stage_cb is not None:
+            stage_cb(stage, label, pct)
+
+    _check_cancel(cancel_event)
     t_ep = time.monotonic()
     folder = mkv.parent
     ep_cfg = load_config(folder)
 
     # 1. 单次探测媒体轨道（含 mkvmerge track ID，供后续内封直接复用）
+    _emit("audio", "抽音频", 4)
     media = probe_media(tools, mkv, with_mkv_ids=True)
     audio = pick_audio(media)
     if audio is None:
@@ -178,12 +192,21 @@ def _process_one(
 
     # 所有中间文件（wav / 字幕 / 临时 mkv）统一收进同盘临时目录，异常时自动清理零残留
     with tempfile.TemporaryDirectory(dir=folder, prefix=".tmp_anime_jp_sub_") as tmp:
+        _check_cancel(cancel_event)
         tmp_dir = Path(tmp)
         wav_path = tmp_dir / "audio.wav"
         extract_wav(tools, mkv, audio, wav_path)
         log.info("  音频抽取完成 -> wav")
 
-        segments, total_dur = transcriber.transcribe(wav_path, hotwords=hotwords)
+        _check_cancel(cancel_event)
+        _emit("transcribe", "Whisper 听写", 12)
+        segments, total_dur = transcriber.transcribe(
+            wav_path,
+            hotwords=hotwords,
+            cancel_event=cancel_event,
+            on_progress=lambda p: _emit("transcribe", "Whisper 听写", int(12 + p * 0.62)),
+        )
+        _check_cancel(cancel_event)
         lines = segment_transcript(
             segments=segments,
             tokenizer=tokenizer,
@@ -200,6 +223,8 @@ def _process_one(
 
         # 3.5 可选 LLM 校对（仅配了 API Key 且启用时运行，严格锁定时间轴）
         if llm_cfg.enabled and llm_cfg.api_key:
+            _check_cancel(cancel_event)
+            _emit("llm", "LLM 校对", 76)
             cn_refs = extract_cn_subtitles(tools, media, tmp_dir / "cn_ref.srt")
             lines, _ = polish_subtitles(
                 lines=lines,
@@ -208,6 +233,8 @@ def _process_one(
                 cn_refs=cn_refs or None,
             )
 
+        _check_cancel(cancel_event)
+        _emit("mux", "注音内封", 86)
         # 4. 生成字幕文件（ASS 注音或纯 SRT）
         if use_furigana:
             vw, vh = media.resolution
@@ -238,14 +265,18 @@ def _process_one(
             log.info("  已保留字幕文件: %s", saved.name)
 
         # 5. 单次无损内封 + 独立 ffprobe 自检
+        _check_cancel(cancel_event)
         out_mkv = tmp_dir / f"{mkv.stem}.jp.mkv"
         _, added_atts = mux_subtitle(tools, media, sub_path, out_mkv, attach_font=attach_font)
+        _emit("verify", "自检替换", 95)
         problems = verify_muxed(tools, media, out_mkv, extra_attachments=added_atts)
         if problems:
             raise RuntimeError("内封后自检未通过: " + "; ".join(problems))
 
         # 6. 自检通过后原子替换原文件
+        _check_cancel(cancel_event)
         os.replace(out_mkv, mkv)
+        _emit("verify", "自检替换", 100)
         log.info("  替换完成 √ [自检] jpn + Japanese 已确认，音视频无损 stream copy")
 
     return EpisodeResult(mkv.name, ok=True, elapsed_s=time.monotonic() - t_ep, line_count=n_lines), lines
@@ -257,6 +288,8 @@ def process(
     use_furigana: bool = True,
     use_llm: bool = True,
     auto_download_tools: bool = False,
+    cancel_event: Any = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> int:
     return process_many(
         targets=[Path(target)],
@@ -264,6 +297,8 @@ def process(
         use_furigana=use_furigana,
         use_llm=use_llm,
         auto_download_tools=auto_download_tools,
+        cancel_event=cancel_event,
+        on_progress=on_progress,
     )
 
 
@@ -273,6 +308,8 @@ def process_many(
     use_furigana: bool = True,
     use_llm: bool = True,
     auto_download_tools: bool = False,
+    cancel_event: Any = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> int:
     t_run = time.monotonic()
     norm_targets = [Path(t) for t in targets]
@@ -281,7 +318,17 @@ def process_many(
     log_file = resolve_log_file(first, base_cfg.paths)
     handlers = configure_logging(log_file=log_file)
     try:
-        return _process_impl(norm_targets, base_cfg, t_run, keep_srt, use_furigana, use_llm, auto_download_tools)
+        return _process_impl(
+            norm_targets,
+            base_cfg,
+            t_run,
+            keep_srt,
+            use_furigana,
+            use_llm,
+            auto_download_tools,
+            cancel_event=cancel_event,
+            on_progress=on_progress,
+        )
     finally:
         close_logging(handlers)
 
@@ -294,6 +341,8 @@ def _process_impl(
     use_furigana: bool,
     use_llm: bool,
     auto_download_tools: bool,
+    cancel_event: Any = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> int:
     label = str(targets[0]) if len(targets) == 1 else f"{len(targets)} 个目标"
     log.info("\n%s\n运行开始 %s  目标: %s", "=" * 60, time.strftime("%Y-%m-%d %H:%M:%S"), label)
@@ -323,14 +372,41 @@ def _process_impl(
 
     # 整批复用同一个 WhisperTranscriber 和 JapaneseTokenizer
     llm_cfg = _resolve_llm_interactive(base_cfg.llm, use_llm) if to_process else base_cfg.llm
+    llm_active = bool(llm_cfg.enabled and llm_cfg.api_key)
     transcriber = WhisperTranscriber(base_cfg.model_path, base_cfg.asr)
     tokenizer = JapaneseTokenizer() if to_process else None
 
     cand_pool: dict[Path, list[SubtitleLine]] = {}
     results: list[EpisodeResult] = []
+    cancelled = False
+    ep_total = len(to_process)
 
-    for mkv in to_process:
-        log.info("\n=== 处理: %s ===", mkv.name)
+    def _emit_progress(ep_index: int, ep_name: str, stage: str, stage_label: str, ep_pct: int) -> None:
+        if on_progress is None:
+            return
+        if ep_total <= 0:
+            overall = 100 if stage == "done" else 0
+        else:
+            overall = min(100, max(0, int(((ep_index - 1) * 100 + ep_pct) / ep_total)))
+        on_progress({
+            "ep_index": ep_index,
+            "ep_total": ep_total,
+            "ep_name": ep_name,
+            "stage": stage,
+            "stage_label": stage_label,
+            "ep_pct": max(0, min(100, int(ep_pct))),
+            "overall_pct": overall,
+            "use_llm": llm_active,
+        })
+
+    for ep_idx, mkv in enumerate(to_process, 1):
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled = True
+            log.warning("\n[!] 任务已由用户中途取消，跳过剩余 %d 集。", ep_total - ep_idx + 1)
+            _emit_progress(ep_idx, mkv.name, "cancelled", "已取消", 0)
+            break
+
+        log.info("\n=== 处理 (%d/%d): %s ===", ep_idx, ep_total, mkv.name)
         try:
             res, ep_lines = _process_one(
                 mkv=mkv,
@@ -341,10 +417,17 @@ def _process_impl(
                 keep_srt=keep_srt,
                 use_furigana=use_furigana,
                 llm_cfg=llm_cfg,
+                cancel_event=cancel_event,
+                stage_cb=lambda st, lb, pct, _i=ep_idx, _n=mkv.name: _emit_progress(_i, _n, st, lb, pct),
             )
             results.append(res)
             if res.ok and use_furigana and ep_lines:
                 cand_pool.setdefault(mkv.parent, []).extend(ep_lines)
+        except JobCancelledError:
+            cancelled = True
+            log.warning("  [!] 当前集已安全中止（原视频未被改动）。")
+            _emit_progress(ep_idx, mkv.name, "cancelled", "已取消", 0)
+            break
         except Exception as exc:  # noqa: BLE001
             summary = " ".join(str(exc).split())[:200]
             log.error("  [X] 失败: %s", summary)
@@ -364,8 +447,12 @@ def _process_impl(
     failed = [r for r in results if not r.ok]
     total_min = (time.monotonic() - t_run) / 60.0
 
+    if not cancelled:
+        last_name = to_process[-1].name if to_process else ""
+        _emit_progress(max(1, ep_total), last_name, "done", "全部完成", 100)
+
     log.info("\n%s", "=" * 60)
-    log.info(" 本次运行汇总")
+    log.info(" 本次运行汇总%s", "（已中途取消）" if cancelled else "")
     log.info("   扫描到        : %d 集 mkv", len(candidates))
     log.info("   已有日语轨跳过: %d 集", skipped_done)
     if done:
@@ -378,5 +465,7 @@ def _process_impl(
     for r in failed:
         log.info("     × %s\n       %s", r.name, r.error)
     log.info("   总用时        : %.1f 分钟", total_min)
-    log.info("%s\n全部完成", "=" * 60)
+    log.info("%s\n%s", "=" * 60, "已中途取消" if cancelled else "全部完成")
+    if cancelled:
+        return 130
     return 1 if failed else 0

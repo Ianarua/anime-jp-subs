@@ -13,9 +13,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import replace
+from typing import Any
 
 from ..core.config import LlmConfig
 from ..core.models import SubtitleLine
@@ -43,8 +46,101 @@ def _extract_json(raw: str) -> dict:
     return json.loads(raw)
 
 
+def _normalize_chat_url(base_url: str) -> str:
+    base = (base_url or "").strip().rstrip("/")
+    if base.lower().endswith("/chat/completions"):
+        return base
+    return f"{base}/chat/completions"
+
+
+def _should_disable_thinking(base_url: str, model: str, disable_thinking: bool) -> bool:
+    if not disable_thinking:
+        return False
+    hint = f"{base_url} {model}".lower()
+    return "deepseek" in hint
+
+
+def test_llm_connection(
+    base_url: str,
+    model: str,
+    api_key: str,
+    disable_thinking: bool = True,
+    timeout_s: int = 15,
+) -> dict[str, Any]:
+    """发一条极短 chat 请求，同时校验接口地址、API Key 与模型名称是否可用。"""
+    base = (base_url or "").strip().rstrip("/")
+    mdl = (model or "").strip()
+    key = (api_key or "").strip()
+    if not base:
+        return {"ok": False, "error": "请填写接口地址（Base URL）"}
+    if not mdl:
+        return {"ok": False, "error": "请填写模型名称"}
+    is_local = any(h in base.lower() for h in ("127.0.0.1", "localhost"))
+    if not key and not is_local:
+        return {"ok": False, "error": "请先填写 API Key"}
+
+    url = _normalize_chat_url(base)
+    payload: dict[str, Any] = {
+        "model": mdl,
+        "temperature": 0.0,
+        "max_tokens": 8,
+        "messages": [{"role": "user", "content": "Reply OK"}],
+    }
+    if _should_disable_thinking(base, mdl, disable_thinking):
+        payload["thinking"] = {"type": "disabled"}
+
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    elif is_local:
+        headers["Authorization"] = "Bearer ollama"
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            body = json.loads(resp.read().decode("utf-8", "replace"))
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        reply_model = str(body.get("model") or mdl)
+        return {
+            "ok": True,
+            "latency_ms": latency_ms,
+            "model": reply_model,
+            "message": f"连接正常（{latency_ms} ms）",
+        }
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        detail = ""
+        try:
+            err_body = json.loads(exc.read().decode("utf-8", "replace"))
+            err_obj = err_body.get("error")
+            if isinstance(err_obj, dict):
+                detail = str(err_obj.get("message") or "")
+            elif isinstance(err_obj, str):
+                detail = err_obj
+        except Exception:  # noqa: BLE001
+            pass
+        friendly = {
+            401: "API Key 无效或已过期（HTTP 401）",
+            402: "账户余额不足（HTTP 402）",
+            403: "无权限访问该接口或模型（HTTP 403）",
+            404: "接口地址或模型名称不存在（HTTP 404）",
+            429: "请求过于频繁或额度已用尽（HTTP 429）",
+        }.get(code, f"接口返回错误（HTTP {code}）")
+        if detail:
+            friendly = f"{friendly}：{detail[:120]}"
+        return {"ok": False, "error": friendly}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"连接失败：{exc}"}
+
+
 def _call_chat_api(cfg: LlmConfig, user_prompt: str) -> tuple[dict, dict]:
-    url = f"{cfg.base_url}/chat/completions"
+    url = _normalize_chat_url(cfg.base_url)
     payload: dict = {
         "model": cfg.model,
         "temperature": cfg.temperature,
@@ -54,18 +150,15 @@ def _call_chat_api(cfg: LlmConfig, user_prompt: str) -> tuple[dict, dict]:
             {"role": "user", "content": user_prompt},
         ],
     }
-    if cfg.disable_thinking:
+    if _should_disable_thinking(cfg.base_url, cfg.model, cfg.disable_thinking):
         payload["thinking"] = {"type": "disabled"}
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {cfg.api_key}",
-        },
-        method="POST",
-    )
+    headers = {"Content-Type": "application/json"}
+    if cfg.api_key:
+        headers["Authorization"] = f"Bearer {cfg.api_key}"
+    elif any(h in cfg.base_url.lower() for h in ("127.0.0.1", "localhost")):
+        headers["Authorization"] = "Bearer ollama"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=cfg.timeout_s) as resp:
         body = json.loads(resp.read().decode("utf-8", "replace"))
     content = body["choices"][0]["message"]["content"]

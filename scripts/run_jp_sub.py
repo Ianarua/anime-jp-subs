@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""直接运行脚本入口（供 run_jp_sub.bat 与免安装运行调用）。"""
+"""直接运行脚本入口（供 start.bat 与免安装运行调用）。"""
 
 import sys
 from pathlib import Path

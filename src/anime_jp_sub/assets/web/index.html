@@ -475,7 +475,345 @@
       text-align: right;
       font-size: var(--text-sm);
       color: var(--text-muted);
+      overflow-wrap: anywhere;
+      word-break: normal;
+    }
+
+    .kv-val.status-done { color: var(--ok); font-weight: 500; }
+    .kv-val.status-err { color: var(--err); font-weight: 600; }
+    .kv-val.status-warn { color: var(--warn); font-weight: 600; }
+
+    .section-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .section-head-row h2 { margin: 0; }
+
+    .section-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .pill-ok { background: var(--ok-soft); color: var(--ok); }
+    .pill-err { background: var(--err-soft); color: var(--err); }
+    .pill-warn { background: var(--warn-soft); color: var(--warn); }
+
+    .model-path {
+      margin: 10px 0 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
       word-break: break-all;
+    }
+
+    .mirror-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: var(--text-sm);
+    }
+
+    .mirror-bar[hidden] { display: none; }
+
+    .mirror-tabs {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .mirror-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .mirror-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .model-file-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .model-file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: var(--text-sm);
+    }
+
+    .model-file-item:last-child { border-bottom: none; }
+
+    .model-file-name {
+      font-family: var(--font-mono);
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .model-file-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .model-dl-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .model-dl-link:hover { text-decoration: underline; }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    .terminal-head-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .recent-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .recent-bar[hidden] { display: none; }
+
+    .recent-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .recent-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .recent-chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .btn-danger-outline {
+      border-color: #FCA5A5;
+      background: var(--surface);
+      color: var(--err);
+    }
+
+    .btn-danger-outline:hover:not(:disabled) {
+      background: var(--err-soft);
+      border-color: var(--err);
+    }
+
+    /* 阶段进度条 */
+    .progress-panel {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .progress-panel[hidden] { display: none; }
+
+    .progress-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+      font-size: var(--text-sm);
+    }
+
+    .progress-title {
+      font-weight: 600;
+      color: var(--text);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .progress-pct {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .progress-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 260ms var(--ease), background-color 200ms var(--ease);
+    }
+
+    .progress-fill.done { background: var(--ok); }
+    .progress-fill.cancelled { background: var(--warn); }
+
+    .stage-steps {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .stage-step {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      border: 1px solid transparent;
+    }
+
+    .stage-step.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #BFDBFE;
+      font-weight: 600;
+    }
+
+    .stage-step.done {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .stage-step.skipped {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+
+    /* LLM 供应商预设 */
+    .preset-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .preset-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .preset-chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .field-label-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .field-label-row .field-label {
+      margin-bottom: 0;
+      flex-shrink: 0;
+    }
+
+    .field-err {
+      font-size: 12px;
+      color: var(--err);
+      font-weight: 500;
+      text-align: right;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    input.input-error {
+      border-color: var(--err);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+    }
+
+    input.input-error:focus {
+      border-color: var(--err);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
     }
 
     .form-stack {
@@ -916,7 +1254,21 @@
         <div class="sheet">
           <div class="terminal-head">
             <span class="terminal-title">运行日志</span>
-            <span class="terminal-status" id="jobState">空闲</span>
+            <div class="terminal-head-right">
+              <span class="terminal-status" id="jobState">空闲</span>
+              <button class="btn btn-sm btn-danger-outline" id="btnCancel" type="button" hidden>中途取消</button>
+              <button class="btn btn-sm" id="btnGoDict" type="button" hidden>去校对人名词典 →</button>
+            </div>
+          </div>
+          <div class="progress-panel" id="progressPanel" hidden>
+            <div class="progress-top">
+              <span class="progress-title" id="progressTitle">准备中...</span>
+              <span class="progress-pct" id="progressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="stage-steps" id="stageSteps"></div>
           </div>
           <div class="terminal-body" id="logBox">等待任务开始...</div>
         </div>
@@ -937,6 +1289,7 @@
               <button class="btn" id="btnLoadDict" type="button">读取</button>
             </div>
             <div class="inline-note" id="dictPathHint" style="margin-top:8px;"></div>
+            <div class="recent-bar" id="recentDictBar" hidden></div>
           </div>
 
           <div class="section">
@@ -974,8 +1327,9 @@
         <div class="sheet">
           <div class="section">
             <h2>本地运行环境</h2>
-            <p class="subcopy">检测外部命令行工具、Whisper 模型目录和 Python 依赖包状态。</p>
+            <p class="subcopy">检测计算设备（GPU / CUDA）、外部工具和 Python 依赖包状态。</p>
             <ul class="kv-list" id="envList"></ul>
+            <div class="alert-strip alert-warn" id="computeHint" hidden style="margin-top:12px;margin-bottom:0;"></div>
             <div class="action-bar">
               <span class="inline-note" id="toolDlNote"></span>
               <button class="btn" id="btnDownloadTools" type="button" hidden>自动下载缺失工具</button>
@@ -992,15 +1346,28 @@
                 <span>默认启用 LLM 校对</span>
               </label>
               <div>
-                <label class="field-label" for="llmBaseUrl">接口地址（Base URL）</label>
-                <input type="text" id="llmBaseUrl" placeholder="https://api.deepseek.com">
+                <span class="field-label">快捷预设（支持任意 OpenAI 兼容接口）</span>
+                <div class="preset-row" id="llmPresets"></div>
               </div>
               <div>
-                <label class="field-label" for="llmModel">模型名称</label>
+                <div class="field-label-row">
+                  <label class="field-label" for="llmBaseUrl">接口地址（Base URL）</label>
+                  <span class="field-err" id="errLlmBaseUrl"></span>
+                </div>
+                <input type="text" id="llmBaseUrl" placeholder="任意 OpenAI 兼容地址，例如 https://api.openai.com/v1">
+              </div>
+              <div>
+                <div class="field-label-row">
+                  <label class="field-label" for="llmModel">模型名称</label>
+                  <span class="field-err" id="errLlmModel"></span>
+                </div>
                 <input type="text" id="llmModel" placeholder="deepseek-flash">
               </div>
               <div>
-                <label class="field-label" for="llmApiKey">API Key</label>
+                <div class="field-label-row">
+                  <label class="field-label" for="llmApiKey">API Key</label>
+                  <span class="field-err" id="errLlmApiKey"></span>
+                </div>
                 <div class="secret-wrap">
                   <input type="password" id="llmApiKey" placeholder="sk-..." autocomplete="off">
                   <button class="eye-btn" id="btnToggleKey" type="button" aria-label="显示或隐藏 API Key" title="显示 / 隐藏">
@@ -1012,10 +1379,35 @@
                 </div>
               </div>
             </div>
-            <div class="action-bar">
-              <span class="inline-note" id="llmSaveMsg"></span>
-              <button class="btn btn-primary" id="btnSaveLlm" type="button">保存接口设置</button>
+            <div class="action-bar" style="flex-wrap:nowrap;">
+              <span class="inline-note" id="llmSaveMsg" style="min-width:0;flex:1;"></span>
+              <div class="modal-foot-actions" style="flex-shrink:0;">
+                <button class="btn" id="btnTestLlm" type="button">测试连接</button>
+                <button class="btn btn-primary" id="btnSaveLlm" type="button">保存接口设置</button>
+              </div>
             </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head-row">
+              <div class="section-head-actions">
+                <h2>Whisper 模型（large-v3）</h2>
+                <span class="pill pill-ok" id="modelBadge">检测中</span>
+              </div>
+              <div class="section-head-actions">
+                <button class="btn btn-sm" id="btnOpenModelDir" type="button">打开目录</button>
+                <button class="btn btn-sm" id="btnRefreshEnv" type="button">重新检测</button>
+              </div>
+            </div>
+            <div class="model-path" id="modelPathText"></div>
+            <div class="mirror-bar" id="modelMirrorBar" hidden>
+              <span>下载源（手动放入上方目录）</span>
+              <div class="mirror-tabs">
+                <button class="mirror-btn active" id="btnMirrorCn" type="button">国内镜像</button>
+                <button class="mirror-btn" id="btnMirrorHf" type="button">HuggingFace</button>
+              </div>
+            </div>
+            <ul class="model-file-list" id="modelFileList"></ul>
           </div>
         </div>
       </div>
@@ -1050,26 +1442,89 @@
     const $ = (id) => document.getElementById(id);
     let currentStatus = null;
     let logBufferEmpty = true;
+    let modelMirror = "mirror"; // "mirror" | "hf"
+    let recentProcessedFolders = [];
+    let lastScannedFolders = [];
+    let lastSyncedProcessSeq = 0;
+    let dictCustomPinned = false;
+    let lastLoadedDictFolder = "";
 
-    // 页签切换
-    document.querySelectorAll(".nav-tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.tab;
-        document.querySelectorAll(".nav-tab").forEach((b) => {
-          b.setAttribute("aria-selected", String(b === btn));
-        });
-        document.querySelectorAll(".panel").forEach((p) => {
-          p.classList.toggle("active", p.id === "panel-" + tab);
-        });
-        if (tab === "dict") {
-          const t = $("targetInput").value.trim();
-          if (t && !$("dictFolderInput").value.trim()) {
-            $("dictFolderInput").value = t;
+    function folderBaseName(p) {
+      const clean = String(p || "").replace(/[\\/]+$/, "");
+      const parts = clean.split(/[\\/]/).filter(Boolean);
+      return parts.length ? parts[parts.length - 1] : clean;
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".nav-tab").forEach((b) => {
+        b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+      });
+      document.querySelectorAll(".panel").forEach((p) => {
+        p.classList.toggle("active", p.id === "panel-" + tab);
+      });
+      if (tab === "dict") {
+        if (!dictCustomPinned) {
+          const autoFolder = recentProcessedFolders[0] || lastScannedFolders[0] || getActiveTargets()[0] || "";
+          if (autoFolder && autoFolder !== lastLoadedDictFolder) {
+            $("dictFolderInput").value = autoFolder;
             loadDict();
           }
         }
-      });
+        renderRecentDictChips();
+      }
+    }
+
+    // 页签切换
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+
+    function renderRecentDictChips() {
+      const bar = $("recentDictBar");
+      if (!recentProcessedFolders.length) {
+        bar.hidden = true;
+        bar.innerHTML = "";
+        return;
+      }
+      const cur = $("dictFolderInput").value.trim().toLowerCase();
+      bar.hidden = false;
+      bar.innerHTML = "";
+      const label = document.createElement("span");
+      label.textContent = "刚刚处理：";
+      bar.appendChild(label);
+      recentProcessedFolders.forEach((folder) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "recent-chip" + (cur && cur === folder.toLowerCase() ? " active" : "");
+        chip.title = folder;
+        chip.textContent = folderBaseName(folder);
+        chip.addEventListener("click", () => {
+          dictCustomPinned = false;
+          $("dictFolderInput").value = folder;
+          loadDict();
+        });
+        bar.appendChild(chip);
+      });
+    }
+
+    function syncProcessedFolders(folders, seq, forceLoad) {
+      if (Array.isArray(folders) && folders.length) {
+        recentProcessedFolders = folders.slice();
+      }
+      const hasProcessed = recentProcessedFolders.length > 0;
+      $("btnGoDict").hidden = !hasProcessed || Boolean(currentStatus && currentStatus.running);
+      if (hasProcessed && (forceLoad || (typeof seq === "number" && seq > lastSyncedProcessSeq))) {
+        if (typeof seq === "number" && seq > lastSyncedProcessSeq) {
+          lastSyncedProcessSeq = seq;
+          dictCustomPinned = false;
+        }
+        if (!dictCustomPinned) {
+          $("dictFolderInput").value = recentProcessedFolders[0];
+          loadDict();
+        }
+      }
+      renderRecentDictChips();
+    }
 
     function appendLog(text, level = "info") {
       const box = $("logBox");
@@ -1084,15 +1539,70 @@
       box.scrollTop = box.scrollHeight;
     }
 
-    function setRunningUI(running, task, exitCode) {
+    const PIPELINE_STAGES = [
+      { key: "audio", label: "抽音频" },
+      { key: "transcribe", label: "Whisper 听写" },
+      { key: "llm", label: "LLM 校对" },
+      { key: "mux", label: "注音内封" },
+      { key: "verify", label: "自检替换" },
+    ];
+
+    function renderProgress(p) {
+      const panel = $("progressPanel");
+      if (!p) {
+        panel.hidden = true;
+        return;
+      }
+      panel.hidden = false;
+      const pct = Math.max(0, Math.min(100, Number(p.overall_pct || 0)));
+      const epInfo = p.ep_total > 0 ? ("第 " + p.ep_index + " / " + p.ep_total + " 集") : "";
+      const parts = [epInfo, p.ep_name || "", p.stage_label || ""].filter(Boolean);
+      $("progressTitle").textContent = parts.join(" · ");
+      $("progressPct").textContent = pct + "%";
+
+      const fill = $("progressFill");
+      fill.style.width = pct + "%";
+      fill.className = "progress-fill" + (p.stage === "done" ? " done" : (p.stage === "cancelled" ? " cancelled" : ""));
+
+      const order = PIPELINE_STAGES.map((s) => s.key);
+      const curIdx = order.indexOf(p.stage);
+      const wrap = $("stageSteps");
+      wrap.innerHTML = "";
+      PIPELINE_STAGES.forEach((st, idx) => {
+        const span = document.createElement("span");
+        let cls = "stage-step";
+        let prefix = "";
+        if (st.key === "llm" && p.use_llm === false) {
+          cls += " skipped";
+        } else if (p.stage === "done" || (curIdx >= 0 && idx < curIdx)) {
+          cls += " done";
+          prefix = "✓ ";
+        } else if (curIdx === idx) {
+          cls += " active";
+        }
+        span.className = cls;
+        span.textContent = prefix + st.label;
+        wrap.appendChild(span);
+      });
+    }
+
+    function setRunningUI(running, task, exitCode, cancelling = false) {
       $("btnRun").disabled = running;
       $("btnDownloadTools").disabled = running;
+      $("btnGoDict").hidden = running || recentProcessedFolders.length === 0;
+      const cancelBtn = $("btnCancel");
+      cancelBtn.hidden = !running;
+      cancelBtn.disabled = !running || Boolean(cancelling);
+      cancelBtn.textContent = cancelling ? "正在停止..." : "中途取消";
       if (running) {
-        $("jobState").textContent = "运行中：" + (task || "处理中");
-        $("jobState").style.color = "var(--accent)";
+        $("jobState").textContent = cancelling ? "正在停止任务..." : ("运行中：" + (task || "处理中"));
+        $("jobState").style.color = cancelling ? "var(--warn)" : "var(--accent)";
       } else if (exitCode === 0) {
         $("jobState").textContent = "上次任务已完成";
         $("jobState").style.color = "var(--ok)";
+      } else if (exitCode === 130) {
+        $("jobState").textContent = "任务已中途取消";
+        $("jobState").style.color = "var(--warn)";
       } else if (typeof exitCode === "number") {
         $("jobState").textContent = "上次任务失败（退出码 " + exitCode + "）";
         $("jobState").style.color = "var(--err)";
@@ -1123,12 +1633,25 @@
         const st = await res.json();
         currentStatus = st;
         $("appVersion").textContent = "v" + st.version;
-        setRunningUI(st.running, st.task, st.last_exit_code);
+        if (Array.isArray(st.recent_folders) && st.recent_folders.length) {
+          recentProcessedFolders = st.recent_folders.slice();
+        }
+        setRunningUI(st.running, st.task, st.last_exit_code, st.cancelling);
+        if (st.progress) {
+          renderProgress(st.progress);
+        }
+        syncProcessedFolders(st.recent_folders || [], st.process_seq || 0, false);
 
         // 顶部缺失提醒
         const problems = [];
         if (!st.tools_ok) problems.push("缺少 ffmpeg 或 MKVToolNix（可在「环境与接口」一键下载）");
-        if (!st.model.ok) problems.push("缺少 Whisper 模型文件（请放入 " + st.model.path + "）");
+        if (!st.model.ok) {
+          const missCnt = (st.model.missing || []).length;
+          problems.push("缺少 " + missCnt + " 个 Whisper 模型文件（可在「环境与接口」逐项查看与下载）");
+        }
+        if (st.compute && st.compute.status === "warn") {
+          problems.push(st.compute.label + "（详见「环境与接口」）");
+        }
         const banner = $("envBanner");
         if (problems.length) {
           banner.textContent = "运行前提醒：" + problems.join("；");
@@ -1153,22 +1676,45 @@
           li.appendChild(vs);
           ul.appendChild(li);
         };
+        if (st.compute) {
+          const cCls = st.compute.status === "ready" ? "status-done" : (st.compute.status === "warn" ? "status-warn" : "");
+          addKv("计算设备", st.compute.label, cCls);
+          const hintEl = $("computeHint");
+          if (st.compute.hint && st.compute.status !== "ready") {
+            hintEl.textContent = st.compute.hint;
+            hintEl.hidden = false;
+          } else {
+            hintEl.hidden = true;
+          }
+        }
         st.tools.forEach((t) => {
           addKv(t.key, t.ok ? ("就绪 · " + t.source) : "未找到", t.ok ? "status-done" : "status-err");
         });
-        addKv("Whisper 模型", st.model.ok ? ("就绪 · " + st.model.path) : ("未就绪 · " + st.model.path), st.model.ok ? "status-done" : "status-err");
         st.python_packages.forEach((p) => {
           addKv("Python 包 " + p.name, p.ok ? "已安装" : "缺失", p.ok ? "status-done" : "status-err");
         });
+
+        renderModelChecklist(st.model);
 
         $("btnDownloadTools").hidden = st.tools_ok;
         $("toolDlNote").textContent = st.tools_ok ? "全部外部工具已就绪。" : "可从官方源自动下载到项目 tools/，不改动系统环境。";
 
         // LLM 设置回填
+        llmProfiles = (st.llm && st.llm.profiles) ? Object.assign({}, st.llm.profiles) : {};
+        const fallbackPid = (st.llm && st.llm.provider) ? st.llm.provider : inferPresetId(st.llm.base_url || "");
+        if (st.llm && st.llm.api_key && (!llmProfiles[fallbackPid] || !llmProfiles[fallbackPid].api_key)) {
+          llmProfiles[fallbackPid] = {
+            base_url: st.llm.base_url || "https://api.deepseek.com",
+            model: st.llm.model || "deepseek-flash",
+            api_key: st.llm.api_key,
+          };
+        }
+        activeLlmProvider = fallbackPid;
         $("llmEnabled").checked = Boolean(st.llm.enabled);
         $("llmBaseUrl").value = st.llm.base_url || "https://api.deepseek.com";
         $("llmModel").value = st.llm.model || "deepseek-flash";
         $("llmApiKey").value = st.llm.api_key || "";
+        syncActivePresetChip();
 
         if (st.llm.enabled && st.llm.has_api_key) {
           $("modeLlm").checked = true;
@@ -1187,10 +1733,19 @@
         const d = JSON.parse(ev.data);
         appendLog(d.text, d.level);
       });
+      es.addEventListener("progress", (ev) => {
+        renderProgress(JSON.parse(ev.data));
+      });
       es.addEventListener("state", (ev) => {
         const d = JSON.parse(ev.data);
-        setRunningUI(d.running, d.task, d.exit_code);
+        if (Array.isArray(d.recent_folders) && d.recent_folders.length) {
+          recentProcessedFolders = d.recent_folders.slice();
+        }
+        setRunningUI(d.running, d.task, d.exit_code, d.cancelling);
         if (!d.running) {
+          if (Array.isArray(d.last_folders) && d.last_folders.length) {
+            syncProcessedFolders(d.recent_folders || d.last_folders, d.process_seq || 0, true);
+          }
           fetchStatus();
           if ($("targetInput").value.trim() && d.exit_code === 0) {
             scanTarget(true);
@@ -1344,6 +1899,7 @@
     function applySelectedPaths(paths) {
       closeFsModal();
       if (fsMode === "dict") {
+        dictCustomPinned = true;
         $("dictFolderInput").value = paths[0] || "";
         loadDict();
         return;
@@ -1409,8 +1965,9 @@
         }
         $("scanMsg").textContent = "";
         $("scanSummary").textContent = "共 " + data.total + " 集 · 待处理 " + data.todo + " 集 · 已有日语轨跳过 " + data.skipped + " 集";
-        if (!$("dictFolderInput").value.trim()) {
-          $("dictFolderInput").value = data.folder;
+        lastScannedFolders = Array.isArray(data.folders) && data.folders.length ? data.folders : (data.folder ? [data.folder] : []);
+        if (!dictCustomPinned && !recentProcessedFolders.length && lastScannedFolders.length) {
+          $("dictFolderInput").value = lastScannedFolders[0];
         }
         const wrap = $("scanListWrap");
         if (!data.items.length) {
@@ -1477,6 +2034,9 @@
         $("scanMsg").className = "inline-note err";
       } else {
         $("scanMsg").textContent = "";
+        if (Array.isArray(data.folders) && data.folders.length) {
+          dictCustomPinned = false;
+        }
       }
     });
 
@@ -1497,24 +2057,208 @@
       $("eyeIcon").innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
     });
 
+    $("btnCancel").addEventListener("click", async () => {
+      const btn = $("btnCancel");
+      btn.disabled = true;
+      btn.textContent = "正在停止...";
+      try {
+        await fetch("/api/cancel", { method: "POST" });
+      } catch (_err) {
+        btn.disabled = false;
+        btn.textContent = "中途取消";
+      }
+    });
+
+    let llmProfiles = {};
+    let activeLlmProvider = "";
+
+    const LLM_PRESETS = [
+      { id: "deepseek", name: "DeepSeek", base_url: "https://api.deepseek.com", model: "deepseek-flash" },
+      { id: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+      { id: "gemini", name: "Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+      { id: "qwen", name: "通义千问", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
+      { id: "zhipu", name: "智谱 GLM", base_url: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash" },
+      { id: "kimi", name: "Kimi", base_url: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k" },
+      { id: "ark", name: "火山方舟", base_url: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-1-5-pro-32k-250115" },
+      { id: "siliconflow", name: "硅基流动", base_url: "https://api.siliconflow.cn/v1", model: "deepseek-ai/DeepSeek-V3" },
+      { id: "openrouter", name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-chat" },
+      { id: "ollama", name: "本地 Ollama", base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:14b" },
+      { id: "custom", name: "自定义", base_url: "", model: "" },
+    ];
+
+    function _normPresetUrl(u) {
+      return String(u || "")
+        .trim()
+        .replace(/\/+$/, "")
+        .replace(/\/chat\/completions$/i, "")
+        .replace(/\/v1$/i, "")
+        .replace("localhost", "127.0.0.1")
+        .toLowerCase();
+    }
+
+    function inferPresetId(baseUrl) {
+      const norm = _normPresetUrl(baseUrl);
+      if (!norm) return "custom";
+      const found = LLM_PRESETS.find((p) => p.base_url && _normPresetUrl(p.base_url) === norm);
+      return found ? found.id : "custom";
+    }
+
+    function syncActivePresetChip() {
+      const curUrl = _normPresetUrl($("llmBaseUrl").value);
+      let matchedId = "";
+      document.querySelectorAll("#llmPresets .preset-chip").forEach((chip) => {
+        const hit = Boolean(curUrl) && Boolean(chip.dataset.url) && _normPresetUrl(chip.dataset.url) === curUrl;
+        chip.classList.toggle("active", hit);
+        if (hit) matchedId = chip.dataset.id;
+      });
+      if (matchedId) activeLlmProvider = matchedId;
+    }
+
+    const LLM_FIELD_MAP = [
+      { input: "llmBaseUrl", err: "errLlmBaseUrl" },
+      { input: "llmModel", err: "errLlmModel" },
+      { input: "llmApiKey", err: "errLlmApiKey" },
+    ];
+
+    function setLlmFieldError(inputId, msg) {
+      const pair = LLM_FIELD_MAP.find((x) => x.input === inputId);
+      if (!pair) return;
+      $(pair.input).classList.toggle("input-error", Boolean(msg));
+      $(pair.err).textContent = msg || "";
+      $(pair.err).title = msg || "";
+    }
+
+    function clearLlmFieldErrors() {
+      LLM_FIELD_MAP.forEach((x) => setLlmFieldError(x.input, ""));
+    }
+
+    LLM_FIELD_MAP.forEach((x) => {
+      $(x.input).addEventListener("input", () => setLlmFieldError(x.input, ""));
+    });
+
+    function validateLlmForm(requireKey) {
+      clearLlmFieldErrors();
+      const base = $("llmBaseUrl").value.trim();
+      const model = $("llmModel").value.trim();
+      const key = $("llmApiKey").value.trim();
+      const isLocal = /127\.0\.0\.1|localhost/i.test(base);
+      let ok = true;
+      if (!base) {
+        setLlmFieldError("llmBaseUrl", "请填写接口地址");
+        ok = false;
+      }
+      if (!model) {
+        setLlmFieldError("llmModel", "请填写模型名称");
+        ok = false;
+      }
+      if (requireKey && !key && !isLocal) {
+        setLlmFieldError("llmApiKey", "请填写 API Key");
+        ok = false;
+      }
+      return ok;
+    }
+
+    function applyLlmServerError(errText) {
+      const s = String(errText || "请求失败");
+      if (/401|402|403|429|API Key/i.test(s)) {
+        setLlmFieldError("llmApiKey", s);
+      } else if (/404|模型/i.test(s)) {
+        setLlmFieldError("llmModel", s);
+      } else {
+        setLlmFieldError("llmBaseUrl", s);
+      }
+    }
+
+    function initLlmPresets() {
+      const box = $("llmPresets");
+      box.innerHTML = "";
+      LLM_PRESETS.forEach((p) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preset-chip";
+        btn.dataset.id = p.id;
+        btn.dataset.url = p.base_url.toLowerCase();
+        btn.textContent = p.name;
+        btn.addEventListener("click", () => {
+          activeLlmProvider = p.id;
+          const saved = llmProfiles[p.id] || null;
+          $("llmBaseUrl").value = (saved && saved.base_url) ? saved.base_url : p.base_url;
+          $("llmModel").value = (saved && saved.model) ? saved.model : p.model;
+          $("llmApiKey").value = (saved && saved.api_key) ? saved.api_key : "";
+          $("llmApiKey").type = "password";
+          $("eyeIcon").innerHTML = EYE_OPEN_SVG;
+          clearLlmFieldErrors();
+          $("llmSaveMsg").textContent = "";
+          $("llmSaveMsg").className = "inline-note";
+          syncActivePresetChip();
+        });
+        box.appendChild(btn);
+      });
+      $("llmBaseUrl").addEventListener("input", syncActivePresetChip);
+    }
+
+    initLlmPresets();
+
+    $("btnTestLlm").addEventListener("click", async () => {
+      const msg = $("llmSaveMsg");
+      msg.textContent = "";
+      msg.className = "inline-note";
+      if (!validateLlmForm(true)) return;
+
+      const btn = $("btnTestLlm");
+      btn.disabled = true;
+      btn.textContent = "测试中...";
+      try {
+        const res = await fetch("/api/settings/llm/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            base_url: $("llmBaseUrl").value.trim(),
+            model: $("llmModel").value.trim(),
+            api_key: $("llmApiKey").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          clearLlmFieldErrors();
+          msg.textContent = data.message || "连接正常";
+          msg.className = "inline-note ok";
+        } else {
+          applyLlmServerError(data.error || "连接失败");
+        }
+      } catch (err) {
+        applyLlmServerError("连接失败：" + err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "测试连接";
+      }
+    });
+
     $("btnSaveLlm").addEventListener("click", async () => {
       const msg = $("llmSaveMsg");
+      msg.textContent = "";
+      msg.className = "inline-note";
+      const enabled = $("llmEnabled").checked;
+      if (enabled && !validateLlmForm(true)) return;
+      if (!enabled) clearLlmFieldErrors();
+
       const res = await fetch("/api/settings/llm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          enabled: $("llmEnabled").checked,
+          enabled,
           base_url: $("llmBaseUrl").value.trim(),
           model: $("llmModel").value.trim(),
           api_key: $("llmApiKey").value.trim(),
+          provider: activeLlmProvider,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        msg.textContent = data.error || "保存失败";
-        msg.className = "inline-note err";
+        applyLlmServerError(data.error || "保存失败");
         return;
       }
+      clearLlmFieldErrors();
       msg.textContent = "已保存";
       msg.className = "inline-note ok";
       await fetchStatus();
@@ -1626,14 +2370,30 @@
         $("dictPathHint").className = "inline-note err";
         return;
       }
+      if (data.folder) {
+        $("dictFolderInput").value = data.folder;
+        lastLoadedDictFolder = data.folder;
+      } else {
+        lastLoadedDictFolder = folder;
+      }
       $("dictPathHint").textContent = data.exists
         ? ("已加载：" + data.path + "（" + (data.entries || []).length + " 条）")
         : ("该目录尚无词典，保存后将新建：" + data.path);
       $("dictPathHint").className = "inline-note";
       renderDictRows(data.entries || []);
       renderCandidates(data.candidates || []);
+      renderRecentDictChips();
       $("dictSaveMsg").textContent = "";
     }
+
+    $("btnGoDict").addEventListener("click", () => {
+      dictCustomPinned = false;
+      if (recentProcessedFolders.length) {
+        $("dictFolderInput").value = recentProcessedFolders[0];
+        loadDict();
+      }
+      switchTab("dict");
+    });
 
     $("btnAddDictRow").addEventListener("click", () => {
       const nr = createDictRow();
@@ -1641,7 +2401,10 @@
       nr.querySelector('[data-role="surface"]').focus();
     });
 
-    $("btnLoadDict").addEventListener("click", loadDict);
+    $("btnLoadDict").addEventListener("click", () => {
+      dictCustomPinned = true;
+      loadDict();
+    });
 
     $("btnSaveDict").addEventListener("click", async () => {
       const folder = $("dictFolderInput").value.trim();
@@ -1667,6 +2430,88 @@
       renderCandidates(data.candidates || []);
       msg.textContent = "已保存 " + (data.entries || []).length + " 条词典";
       msg.className = "inline-note ok";
+    });
+
+    function renderModelChecklist(model) {
+      if (!model) return;
+      const badge = $("modelBadge");
+      const total = model.total_count || 5;
+      const present = model.present_count || 0;
+      if (model.ok) {
+        badge.textContent = present + "/" + total + " 就绪";
+        badge.className = "pill pill-ok";
+      } else {
+        badge.textContent = "缺 " + (total - present) + "/" + total;
+        badge.className = "pill pill-err";
+      }
+      $("modelPathText").textContent = "目录：" + (model.path || "");
+      $("modelMirrorBar").hidden = Boolean(model.ok);
+
+      const ul = $("modelFileList");
+      ul.innerHTML = "";
+      (model.files || []).forEach((f) => {
+        const li = document.createElement("li");
+        li.className = "model-file-item";
+
+        const name = document.createElement("span");
+        name.className = "model-file-name";
+        name.textContent = f.name;
+
+        const right = document.createElement("span");
+        right.className = "model-file-right";
+
+        const st = document.createElement("span");
+        st.className = f.ok ? "status-done" : "status-err";
+        st.textContent = f.ok ? ("✓ " + f.size_text) : "× 缺失";
+        right.appendChild(st);
+
+        if (!f.ok) {
+          const a = document.createElement("a");
+          a.className = "model-dl-link";
+          a.href = modelMirror === "hf" ? f.download_url_hf : f.download_url_mirror;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "下载";
+          right.appendChild(a);
+        }
+
+        li.append(name, right);
+        ul.appendChild(li);
+      });
+    }
+
+    $("btnMirrorCn").addEventListener("click", () => {
+      modelMirror = "mirror";
+      $("btnMirrorCn").classList.add("active");
+      $("btnMirrorHf").classList.remove("active");
+      if (currentStatus) renderModelChecklist(currentStatus.model);
+    });
+
+    $("btnMirrorHf").addEventListener("click", () => {
+      modelMirror = "hf";
+      $("btnMirrorHf").classList.add("active");
+      $("btnMirrorCn").classList.remove("active");
+      if (currentStatus) renderModelChecklist(currentStatus.model);
+    });
+
+    $("btnRefreshEnv").addEventListener("click", () => {
+      fetchStatus();
+    });
+
+    $("btnOpenModelDir").addEventListener("click", async () => {
+      const btn = $("btnOpenModelDir");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/model/open-dir", { method: "POST" });
+        btn.textContent = res.ok ? "已打开" : "打开失败";
+      } catch (_err) {
+        btn.textContent = "打开失败";
+      } finally {
+        setTimeout(() => {
+          btn.textContent = "打开目录";
+          btn.disabled = false;
+        }, 1400);
+      }
     });
 
     renderDictRows([]);

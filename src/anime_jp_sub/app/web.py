@@ -11,9 +11,12 @@ import logging
 import os
 import queue
 import string
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,8 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
-from ..asr import check_model
-from ..core.config import load_config, save_llm_preference
+from ..asr import inspect_compute_device, inspect_model, test_llm_connection
+from ..core.config import infer_llm_provider, load_config, load_llm_profiles, save_llm_preference
 from ..subtitle.dictionary import DICT_NAME, load_structured_dict, save_structured_dict
 from ..tools import TOOL_KEYS, ToolRegistry, ensure_tools
 from . import runner
@@ -56,10 +59,44 @@ class WebState:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.running: bool = False
+        self.cancelling: bool = False
         self.task_name: str = ""
         self.last_exit_code: int | None = None
+        self.last_folders: list[str] = []
+        self.recent_folders: list[str] = []
+        self.process_seq: int = 0
+        self.progress: dict[str, Any] | None = None
+        self._cancel_event: threading.Event | None = None
         self.history: list[dict[str, Any]] = []
         self._subs: list[queue.Queue[dict[str, Any]]] = []
+
+    def update_progress(self, info: dict[str, Any]) -> None:
+        snap = dict(info)
+        with self._lock:
+            self.progress = snap
+        self.publish("progress", snap)
+
+    def request_cancel(self) -> bool:
+        with self._lock:
+            if not self.running or self._cancel_event is None:
+                return False
+            self._cancel_event.set()
+            self.cancelling = True
+            task = self.task_name
+        self.publish("log", {"text": "[!] 收到中途取消请求，正在安全停止当前步骤...", "level": "warning"})
+        self.publish("state", {"running": True, "cancelling": True, "task": task})
+        return True
+
+    def _record_folders_locked(self, folders: list[str]) -> None:
+        clean = [f for f in dict.fromkeys(folders) if f]
+        if not clean:
+            return
+        self.last_folders = clean
+        merged = list(clean)
+        for f in self.recent_folders:
+            if f not in merged:
+                merged.append(f)
+        self.recent_folders = merged[:6]
 
     def subscribe(self) -> tuple[list[dict[str, Any]], queue.Queue[dict[str, Any]]]:
         q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=500)
@@ -87,16 +124,22 @@ class WebState:
             except queue.Full:
                 pass
 
-    def start_job(self, name: str, fn) -> bool:
+    def start_job(self, name: str, fn, folders: list[str] | None = None) -> bool:
+        cancel_ev = threading.Event()
         with self._lock:
             if self.running:
                 return False
             self.running = True
+            self.cancelling = False
             self.task_name = name
             self.last_exit_code = None
+            self.progress = None
+            self._cancel_event = cancel_ev
             self.history.clear()
+            if folders:
+                self._record_folders_locked(folders)
 
-        self.publish("state", {"running": True, "task": name})
+        self.publish("state", {"running": True, "cancelling": False, "task": name})
 
         def _worker() -> None:
             logger = logging.getLogger("anime_jp_sub")
@@ -104,7 +147,10 @@ class WebState:
             logger.addHandler(q_handler)
             rc = 1
             try:
-                rc = int(fn())
+                try:
+                    rc = int(fn(cancel_ev, self.update_progress))
+                except TypeError:
+                    rc = int(fn())
             except Exception as exc:  # noqa: BLE001
                 self.publish("log", {"text": f"[X] 任务异常：{exc}", "level": "error"})
                 rc = 1
@@ -112,8 +158,22 @@ class WebState:
                 logger.removeHandler(q_handler)
                 with self._lock:
                     self.running = False
+                    self.cancelling = False
+                    self._cancel_event = None
                     self.last_exit_code = rc
-                self.publish("state", {"running": False, "task": name, "exit_code": rc})
+                    if folders:
+                        self._record_folders_locked(folders)
+                        self.process_seq += 1
+                    payload = {
+                        "running": False,
+                        "cancelling": False,
+                        "task": name,
+                        "exit_code": rc,
+                        "last_folders": list(self.last_folders),
+                        "recent_folders": list(self.recent_folders),
+                        "process_seq": self.process_seq,
+                    }
+                self.publish("state", payload)
 
         threading.Thread(target=_worker, daemon=True).start()
         return True
@@ -133,7 +193,8 @@ def collect_status(state: WebState) -> dict[str, Any]:
             "version": (loc.version[:64] if loc else ""),
         })
 
-    model_err = check_model(cfg.model_path)
+    model_info = inspect_model(cfg.model_path)
+    compute_info = inspect_compute_device(cfg.asr.compute_type)
     py_pkgs = []
     for mod in ("faster_whisper", "sudachipy", "PIL"):
         try:
@@ -145,15 +206,17 @@ def collect_status(state: WebState) -> dict[str, Any]:
     return {
         "version": __version__,
         "running": state.running,
+        "cancelling": state.cancelling,
         "task": state.task_name,
         "last_exit_code": state.last_exit_code,
+        "last_folders": list(state.last_folders),
+        "recent_folders": list(state.recent_folders),
+        "process_seq": state.process_seq,
+        "progress": dict(state.progress) if state.progress else None,
+        "compute": compute_info,
         "tools": tool_items,
         "tools_ok": all(t["ok"] for t in tool_items),
-        "model": {
-            "ok": model_err is None,
-            "path": str(cfg.model_path),
-            "error": model_err or "",
-        },
+        "model": model_info,
         "python_packages": py_pkgs,
         "llm": {
             "enabled": cfg.llm.enabled and bool(cfg.llm.api_key),
@@ -162,9 +225,50 @@ def collect_status(state: WebState) -> dict[str, Any]:
             "api_key": cfg.llm.api_key,
             "base_url": cfg.llm.base_url,
             "model": cfg.llm.model,
+            "provider": infer_llm_provider(cfg.llm.base_url),
+            "profiles": load_llm_profiles(),
             "disable_thinking": cfg.llm.disable_thinking,
         },
     }
+
+
+def _resolve_anime_folders(targets: list[Path]) -> list[str]:
+    """从目标路径列表（文件 / 番剧目录 / 季度目录）提取去重后的实际番剧目录列表。"""
+    folders: list[str] = []
+    seen: set[str] = set()
+
+    def _add(p: Path) -> None:
+        key = str(p)
+        if key not in seen:
+            seen.add(key)
+            folders.append(key)
+
+    for t in targets:
+        if t.is_file():
+            _add(t.parent)
+        elif t.is_dir():
+            mkvs = sorted(
+                (p for p in t.rglob("*.mkv") if ".jp." not in p.name and ".jpc." not in p.name),
+                key=lambda x: str(x).lower(),
+            )
+            if mkvs:
+                for m in mkvs:
+                    _add(m.parent)
+            else:
+                _add(t)
+    return folders
+
+
+def _open_folder_in_explorer(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    resolved = str(folder.resolve())
+    if os.name == "nt":
+        # 用 explorer.exe 子进程打开，避免工作线程中 os.startfile/ShellExecute 受 COM STA 限制静默失效
+        subprocess.Popen(["explorer.exe", resolved])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", resolved])
+    else:
+        subprocess.Popen(["xdg-open", resolved])
 
 
 def list_fs_entries(path_str: str = "") -> dict[str, Any]:
@@ -231,6 +335,7 @@ def make_handler(state: WebState):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-App", "anime-jp-sub")
             self.end_headers()
             self.wfile.write(raw)
 
@@ -259,6 +364,10 @@ def make_handler(state: WebState):
                 self.wfile.write(raw)
                 return
 
+            if path == "/api/ping":
+                self._send_json({"app": "anime-jp-sub", "version": __version__})
+                return
+
             if path == "/api/status":
                 self._send_json(collect_status(state))
                 return
@@ -276,7 +385,8 @@ def make_handler(state: WebState):
 
             if path == "/api/dict":
                 qs = urllib.parse.parse_qs(parsed.query)
-                folder_str = (qs.get("folder") or [""])[0].strip()
+                raw_folder = (qs.get("folder") or [""])[0].strip()
+                folder_str = raw_folder.split(";")[0].strip().strip('"') if raw_folder else ""
                 if not folder_str:
                     self._send_json({"error": "请先提供番剧目录"}, status=400)
                     return
@@ -284,6 +394,7 @@ def make_handler(state: WebState):
                 folder = p if p.is_dir() else p.parent
                 dict_file, exists, entries, candidates = load_structured_dict(folder)
                 self._send_json({
+                    "folder": str(folder),
                     "path": str(dict_file),
                     "exists": exists,
                     "entries": entries,
@@ -377,10 +488,12 @@ def make_handler(state: WebState):
                         "size_mb": size_mb,
                         "status": "todo" if p in todo_set else "done",
                     })
-                folder = first if first.is_dir() else first.parent
+                folders = _resolve_anime_folders(targets)
+                folder = Path(folders[0]) if folders else (first if first.is_dir() else first.parent)
                 self._send_json({
                     "targets": [str(t) for t in targets],
                     "folder": str(folder),
+                    "folders": folders,
                     "total": len(cands),
                     "todo": len(todo),
                     "skipped": skipped,
@@ -412,20 +525,30 @@ def make_handler(state: WebState):
                 keep_srt = bool(body.get("keep_srt", False))
                 use_llm = bool(body.get("use_llm", False))
 
-                def _job() -> int:
+                def _job(cancel_ev: threading.Event, on_progress) -> int:
                     return runner.process_many(
                         targets=targets,
                         keep_srt=keep_srt,
                         use_furigana=use_furigana,
                         use_llm=use_llm,
                         auto_download_tools=False,
+                        cancel_event=cancel_ev,
+                        on_progress=on_progress,
                     )
 
+                job_folders = _resolve_anime_folders(targets)
                 job_label = f"处理 {targets[0].name}" if len(targets) == 1 else f"处理 {len(targets)} 个目标"
-                if not state.start_job(job_label, _job):
+                if not state.start_job(job_label, _job, folders=job_folders):
                     self._send_json({"error": "已有任务正在运行，请等待当前任务完成"}, status=409)
                     return
-                self._send_json({"started": True})
+                self._send_json({"started": True, "folders": job_folders})
+                return
+
+            if path == "/api/cancel":
+                if not state.request_cancel():
+                    self._send_json({"error": "当前没有运行中的任务"}, status=409)
+                    return
+                self._send_json({"ok": True, "cancelling": True})
                 return
 
             if path == "/api/tools/download":
@@ -441,20 +564,40 @@ def make_handler(state: WebState):
                 self._send_json({"started": True})
                 return
 
+            if path == "/api/model/open-dir":
+                cfg = load_config()
+                try:
+                    _open_folder_in_explorer(cfg.model_path)
+                    self._send_json({"ok": True, "path": str(cfg.model_path)})
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json({"error": f"打开目录失败：{exc}"}, status=500)
+                return
+
+            if path == "/api/settings/llm/test":
+                base_url = str(body.get("base_url") or "https://api.deepseek.com").strip()
+                model = str(body.get("model") or "deepseek-flash").strip()
+                api_key = str(body.get("api_key") or "").strip()
+                result = test_llm_connection(base_url=base_url, model=model, api_key=api_key)
+                self._send_json(result, status=200 if result.get("ok") else 400)
+                return
+
             if path == "/api/settings/llm":
                 enabled = bool(body.get("enabled", False))
                 final_key = str(body.get("api_key") or "").strip()
                 base_url = str(body.get("base_url") or "https://api.deepseek.com").strip()
                 model = str(body.get("model") or "deepseek-flash").strip()
+                provider = str(body.get("provider") or "").strip().lower()
+                is_local = any(h in base_url.lower() for h in ("127.0.0.1", "localhost"))
 
-                if enabled and not final_key:
+                if enabled and not final_key and not is_local:
                     self._send_json({"error": "启用 LLM 校对前请填写 API Key"}, status=400)
                     return
                 saved = save_llm_preference(
                     enabled=enabled,
-                    api_key=final_key,
+                    api_key=final_key or ("ollama" if (enabled and is_local) else ""),
                     base_url=base_url or "https://api.deepseek.com",
                     model=model or "deepseek-flash",
+                    provider=provider,
                 )
                 self._send_json({
                     "ok": True,
@@ -493,14 +636,59 @@ def make_handler(state: WebState):
     return Handler
 
 
+def _is_own_server(host: str, port: int) -> bool:
+    """快速探测指定端口是否已运行本项目的 Web UI，避免重复双击启动器报错。"""
+    url = f"http://{host}:{port}/api/ping"
+    try:
+        with urllib.request.urlopen(url, timeout=0.6) as resp:
+            if resp.headers.get("X-App") == "anime-jp-sub":
+                return True
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return isinstance(data, dict) and data.get("app") == "anime-jp-sub"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class _ExclusiveHTTPServer(ThreadingHTTPServer):
+    """Windows 下关闭 SO_REUSEADDR，避免多实例静默抢占同一端口。"""
+
+    allow_reuse_address = os.name != "nt"
+
+
 def create_server(host: str = "127.0.0.1", port: int = 8765) -> tuple[ThreadingHTTPServer, WebState]:
     state = WebState()
-    server = ThreadingHTTPServer((host, port), make_handler(state))
+    server = _ExclusiveHTTPServer((host, port), make_handler(state))
     return server, state
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> int:
-    server, _state = create_server(host=host, port=port)
+    if port > 0 and _is_own_server(host, port):
+        url = f"http://{host}:{port}"
+        print(f"anime-jp-sub Web UI 已在运行：{url}")
+        if open_browser:
+            webbrowser.open(url)
+        return 0
+
+    server: ThreadingHTTPServer | None = None
+    try:
+        server, _state = create_server(host=host, port=port)
+    except OSError:
+        if port > 0:
+            for alt in range(port + 1, port + 21):
+                if _is_own_server(host, alt):
+                    url = f"http://{host}:{alt}"
+                    print(f"anime-jp-sub Web UI 已在运行：{url}")
+                    if open_browser:
+                        webbrowser.open(url)
+                    return 0
+                try:
+                    server, _state = create_server(host=host, port=alt)
+                    break
+                except OSError:
+                    continue
+        if server is None:
+            raise
+
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
     print(f"anime-jp-sub Web UI 已启动：{url}（按 Ctrl+C 停止）")

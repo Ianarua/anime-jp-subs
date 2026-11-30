@@ -75,3 +75,7 @@ class EpisodeResult:
     elapsed_s: float = 0.0
     line_count: int = 0
     error: str = ""
+
+
+class JobCancelledError(Exception):
+    """用户主动中途取消当前处理任务时抛出。"""

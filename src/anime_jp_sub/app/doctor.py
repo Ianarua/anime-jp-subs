@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from ..asr import check_model
+from ..asr import inspect_compute_device, inspect_model
 from ..core.config import load_config
 from ..core.logging_setup import configure_logging
 from ..tools import TOOL_KEYS, ToolRegistry, ensure_tools
@@ -51,14 +51,25 @@ def run_doctor(download_tools: bool = False) -> int:
 
     log.info("  自动下载目录: %s（不影响系统，删掉即还原）", cfg.paths.tools_dir)
 
-    model_problem = check_model(cfg.model_path)
-    if model_problem is None:
-        log.info("  √ 模型        就位（%s）", cfg.model_path)
+    compute = inspect_compute_device(cfg.asr.compute_type)
+    if compute["status"] == "ready":
+        log.info("  √ 计算设备    %s", compute["label"])
+    elif compute["status"] == "warn":
+        log.info("  ! 计算设备    %s", compute["label"])
+        log.info("      %s", compute["hint"])
+    else:
+        log.info("  - 计算设备    %s（%s）", compute["label"], compute["hint"])
+
+    model_info = inspect_model(cfg.model_path)
+    if model_info["ok"]:
+        log.info("  √ 模型        就位（%s，%d/%d 文件）", cfg.model_path, model_info["present_count"], model_info["total_count"])
     else:
         ok = False
-        log.info("  × 模型        未就位：")
-        for ln in model_problem.splitlines():
-            log.info("    %s", ln.strip())
+        log.info("  × 模型        未就位（%d/%d，目录：%s）：", model_info["present_count"], model_info["total_count"], cfg.model_path)
+        for item in model_info["files"]:
+            mark = "√" if item["ok"] else "×"
+            log.info("      %s %-26s %s", mark, item["name"], item["size_text"])
+        log.info("      仓库：%s  镜像：%s", model_info["repo"], model_info["mirror_url"])
 
     for mod in ("faster_whisper", "sudachipy", "PIL"):
         try:
