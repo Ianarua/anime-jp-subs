@@ -177,6 +177,9 @@ def clean_anime_title(raw_name: str, is_filename: bool = False) -> str:
     if not raw or _GENERIC_FOLDER_RE.match(raw):
         return ""
     s = re.sub(r"\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）", " ", raw)
+    # 剥离「剧场版 / 劇場版 / 映画 / OVA」等前缀与书名号，避免干扰 Bangumi 搜索权重
+    s = re.sub(r"^(?:剧场版|劇場版|电影版|映画|OVA|OAD|SP)\s*", "", s.strip(), flags=re.IGNORECASE)
+    s = re.sub(r"[「」『』《》]", " ", s)
     if is_filename:
         s = _EPISODE_TAIL_RE.sub("", s)
     s = _TECH_TAG_RE.sub(" ", s)

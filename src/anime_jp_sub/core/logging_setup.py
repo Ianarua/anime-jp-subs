@@ -39,12 +39,12 @@ def remember_project_path() -> None:
 
 
 def resolve_log_file(target: Path, paths: PathsConfig) -> Path | None:
+    """默认不在番剧目录生成 anime_jp_sub.log；仅当用户显式配置 log_dir 时才写文件。"""
     if os.environ.get("ANIME_JP_SUB_NO_LOG"):
         return None
     if paths.log_dir is not None:
         return paths.log_dir / "anime_jp_sub.log"
-    base = target if target.is_dir() else target.parent
-    return base / "anime_jp_sub.log"
+    return None
 
 
 def configure_logging(log_file: Path | None = None, level: int = logging.INFO) -> list[logging.Handler]:
