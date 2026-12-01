@@ -4,7 +4,7 @@
 
 番剧自动生成一条**带平假名注音（汉字 + 片假名）的日语字幕**，单次无损内封进 `.mkv` 里。
 
-支持 `.mkv`、`.mp4`、`.mov`、`.ts` 等常见视频格式；已经自带日语轨的集数会自动跳过，音视频全程零重编码（非 MKV 会在确认后无损转封装为 `.mkv`，原文件移入回收站）。
+支持 `.mkv`、`.mp4`、`.mov`、`.ts` 等常见视频格式；已经自带日语轨的集数会自动跳过，非 MKV 会在确认后无损转封装为 `.mkv`。
 
 ![带平假名注音的日语字幕效果](docs/images/subtitle-preview.jpg)
 
@@ -29,22 +29,26 @@
 
 ### 3. 在「环境与接口」补齐外部工具与模型
 - **ffmpeg / MKVToolNix**：缺少的话请点击 **「自动下载缺失工具」**，自动从官方源下到项目 `tools/` 目录。
-- **Whisper 模型（`large-v3`，需手动下载，约 3GB）**：在「Whisper 模型（large-v3）」卡片里点击 **「打开目录」**，按页面给出的 5 文件清单从国内镜像或 HuggingFace 下载放进去即可：
-  - 国内镜像：https://hf-mirror.com/Systran/faster-whisper-large-v3/tree/main
-  - HuggingFace：https://huggingface.co/Systran/faster-whisper-large-v3/tree/main
-  - 必需 5 个文件：`model.bin`、`config.json`、`tokenizer.json`、`preprocessor_config.json`、`vocabulary.json`（或 `vocabulary.txt`）
+
+- **Whisper 模型（`large-v3`，约 3GB）**：卡片里可点 **「更改目录」** 自定义存放位置，选择下载源（国内镜像或 HuggingFace）后点击 **「一键下载缺失模型」** 即可通过 `huggingface_hub` 自动下载缺失文件。
+  
+  > 也可以点击 **「打开目录」** 手动放入 5 个必需文件：
+  >
+  > - 国内镜像：https://hf-mirror.com/Systran/faster-whisper-large-v3/tree/main
+  > - HuggingFace：https://huggingface.co/Systran/faster-whisper-large-v3/tree/main
+  > - 必需 5 个文件：`model.bin`、`config.json`、`tokenizer.json`、`preprocessor_config.json`、`vocabulary.json`（或 `vocabulary.txt`）
 
 ---
 
 ## 功能一览
 
 ### 字幕处理
-支持选整个番剧/季度文件夹，也支持在弹窗内多选指定视频文件；包含非 MKV 视频时，开始前会弹窗确认无损转封装为 `.mkv`。
+支持选整个番剧/季度文件夹，也支持在弹窗内多选指定视频文件；包含非 MKV 视频时，开始前会询问是否可以无损转封装为 `.mkv`（原文件移入回收站）。
 
 ![字幕处理工作台](docs/images/webui-work.png)
 
 ### 环境与接口
-实时检测 GPU / CUDA 与 cuBLAS 运行库状态、逐项核对 5 个 Whisper 模型文件；内置 10+ 常见 OpenAI 兼容供应商预设与自定义入口，各供应商 API Key 独立保存不串号，支持一键「测试连接」。
+实时检测 GPU / CUDA 与 cuBLAS 运行库状态、逐项核对 5 个 Whisper 模型文件（支持更改模型目录与一键下载缺失文件）；内置 10+ 常见 OpenAI 兼容供应商预设与自定义入口，各供应商 API Key 独立保存不串号，支持一键「测试连接」。
 
 ![环境检测与 LLM 接口配置](docs/images/webui-env.png)
 

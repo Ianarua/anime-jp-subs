@@ -98,7 +98,12 @@ class AppConfig:
 
     @property
     def model_path(self) -> Path:
-        return self.paths.model_dir / self.asr.model_name
+        p = self.paths.model_dir
+        if p.name.lower() == self.asr.model_name.lower():
+            return p
+        if p.is_dir() and any((p / f).is_file() for f in ("model.bin", "config.json", "tokenizer.json")):
+            return p
+        return p / self.asr.model_name
 
 
 def _default_tools_dir() -> Path:
@@ -342,6 +347,30 @@ def save_llm_preference(
         parser.set(sec, "model", clean_model)
         parser.set(sec, "api_key", clean_key)
 
+    with cfg_path.open("w", encoding="utf-8") as f:
+        parser.write(f)
+    return cfg_path
+
+
+def save_model_dir(chosen_dir: Path, model_name: str = "large-v3") -> Path | None:
+    """把用户选择的 Whisper 模型目录写入项目根 config.ini 的 [paths] model_dir（保留其他配置段）。"""
+    root = project_root()
+    if root is None:
+        return None
+    chosen = Path(chosen_dir).expanduser().resolve()
+    # 如果用户直接点了 large-v3 文件夹，写入其父目录保持配置整洁，避免拼出 large-v3/large-v3
+    stored = chosen.parent if chosen.name.lower() == model_name.lower() else chosen
+
+    cfg_path = root / CONFIG_NAME
+    parser = configparser.ConfigParser()
+    if cfg_path.is_file():
+        try:
+            parser.read(cfg_path, encoding="utf-8-sig")
+        except Exception:  # noqa: BLE001
+            pass
+    if not parser.has_section("paths"):
+        parser.add_section("paths")
+    parser.set("paths", "model_dir", str(stored))
     with cfg_path.open("w", encoding="utf-8") as f:
         parser.write(f)
     return cfg_path

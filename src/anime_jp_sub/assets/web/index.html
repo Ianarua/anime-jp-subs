@@ -714,6 +714,28 @@
 
     .progress-fill.done { background: var(--ok); }
     .progress-fill.cancelled { background: var(--warn); }
+    .progress-fill.error { background: var(--err); }
+
+    .model-dl-progress {
+      margin: 12px 0 6px;
+      padding: 12px 14px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .model-dl-progress[hidden] { display: none; }
+
+    .model-dl-sub {
+      margin-top: 6px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
 
     .stage-steps {
       display: flex;
@@ -1395,19 +1417,40 @@
                 <span class="pill pill-ok" id="modelBadge">检测中</span>
               </div>
               <div class="section-head-actions">
+                <button class="btn btn-sm" id="btnChangeModelDir" type="button">更改目录</button>
                 <button class="btn btn-sm" id="btnOpenModelDir" type="button">打开目录</button>
                 <button class="btn btn-sm" id="btnRefreshEnv" type="button">重新检测</button>
               </div>
             </div>
             <div class="model-path" id="modelPathText"></div>
             <div class="mirror-bar" id="modelMirrorBar" hidden>
-              <span>下载源（手动放入上方目录）</span>
+              <span>下载源（支持断点续传）</span>
               <div class="mirror-tabs">
                 <button class="mirror-btn active" id="btnMirrorCn" type="button">国内镜像</button>
                 <button class="mirror-btn" id="btnMirrorHf" type="button">HuggingFace</button>
               </div>
             </div>
+            <div class="model-dl-progress" id="modelProgressPanel" hidden>
+              <div class="progress-top">
+                <span class="progress-title" id="modelProgressTitle">准备下载...</span>
+                <span class="progress-pct" id="modelProgressPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="modelProgressFill"></div>
+              </div>
+              <div class="model-dl-sub">
+                <span id="modelProgressDetail">等待连接...</span>
+                <span id="modelProgressSpeed"></span>
+              </div>
+            </div>
             <ul class="model-file-list" id="modelFileList"></ul>
+            <div class="action-bar" id="modelDlActionBar" style="flex-wrap:nowrap;">
+              <span class="inline-note" id="modelDlNote" style="min-width:0;flex:1;"></span>
+              <div class="modal-foot-actions" style="flex-shrink:0;">
+                <button class="btn btn-sm btn-danger-outline" id="btnCancelModelDl" type="button" hidden>暂停下载</button>
+                <button class="btn btn-primary" id="btnDownloadModel" type="button" hidden>一键下载缺失模型</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1563,7 +1606,57 @@
       { key: "verify", label: "自检替换" },
     ];
 
+    function fmtBytes(b) {
+      const n = Number(b || 0);
+      if (n <= 0) return "0 MB";
+      if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+      return (n / 1048576).toFixed(1) + " MB";
+    }
+
+    function renderModelProgress(p) {
+      const panel = $("modelProgressPanel");
+      if (!p) {
+        panel.hidden = true;
+        return;
+      }
+      panel.hidden = false;
+      const pct = Math.max(0, Math.min(100, Number(p.overall_pct || 0)));
+      const idxInfo = p.file_total > 0 ? ("（" + p.file_index + "/" + p.file_total + "）") : "";
+      const fill = $("modelProgressFill");
+      fill.style.width = pct + "%";
+      $("modelProgressPct").textContent = pct + "%";
+
+      if (p.stage === "done") {
+        $("modelProgressTitle").textContent = "Whisper 模型全部下载完成";
+        $("modelProgressDetail").textContent = "已校验全部 5 个必需文件";
+        $("modelProgressSpeed").textContent = "";
+        fill.className = "progress-fill done";
+      } else if (p.stage === "cancelled") {
+        $("modelProgressTitle").textContent = "下载已暂停";
+        $("modelProgressDetail").textContent = "已下载的数据已保留，下次点击可断点续传";
+        $("modelProgressSpeed").textContent = "";
+        fill.className = "progress-fill cancelled";
+      } else if (p.stage === "error") {
+        $("modelProgressTitle").textContent = "下载中断：" + (p.file_name || "");
+        $("modelProgressDetail").textContent = p.error || "网络异常，可重试续传或切换下载源";
+        $("modelProgressSpeed").textContent = "";
+        fill.className = "progress-fill error";
+      } else {
+        $("modelProgressTitle").textContent = "正在下载 " + (p.file_name || "模型文件") + idxInfo;
+        const detail = p.total_bytes > 0
+          ? (fmtBytes(p.done_bytes) + " / " + fmtBytes(p.total_bytes))
+          : (p.done_bytes > 0 ? ("已下载 " + fmtBytes(p.done_bytes)) : "正在连接...");
+        $("modelProgressDetail").textContent = detail;
+        $("modelProgressSpeed").textContent = p.speed_mbps > 0 ? (Number(p.speed_mbps).toFixed(1) + " MB/s") : "";
+        fill.className = "progress-fill";
+      }
+    }
+
     function renderProgress(p) {
+      if (p && p.kind === "model_download") {
+        renderModelProgress(p);
+        return;
+      }
       const panel = $("progressPanel");
       if (!p) {
         panel.hidden = true;
@@ -1603,8 +1696,29 @@
     }
 
     function setRunningUI(running, task, exitCode, cancelling = false) {
+      const isModelDl = Boolean(running && task === "下载 Whisper 模型");
       $("btnRun").disabled = running;
       $("btnDownloadTools").disabled = running;
+      $("btnDownloadModel").disabled = running;
+      $("btnChangeModelDir").disabled = running;
+      $("btnDownloadModel").textContent = isModelDl ? "下载中..." : "一键下载缺失模型";
+      const cancelModelBtn = $("btnCancelModelDl");
+      cancelModelBtn.hidden = !isModelDl;
+      cancelModelBtn.disabled = !isModelDl || Boolean(cancelling);
+      cancelModelBtn.textContent = cancelling ? "正在暂停..." : "暂停下载";
+      if (!running && task === "下载 Whisper 模型") {
+        const note = $("modelDlNote");
+        if (exitCode === 0) {
+          note.textContent = "Whisper 模型已全部下载就绪。";
+          note.className = "inline-note ok";
+        } else if (exitCode === 130) {
+          note.textContent = "已暂停下载，下次点击「一键下载缺失模型」将断点续传。";
+          note.className = "inline-note warn";
+        } else if (typeof exitCode === "number") {
+          note.textContent = "模型下载失败，可重试续传或切换「国内镜像 / HuggingFace」。";
+          note.className = "inline-note err";
+        }
+      }
       $("btnGoDict").hidden = running || recentProcessedFolders.length === 0;
       const cancelBtn = $("btnCancel");
       cancelBtn.hidden = !running;
@@ -1663,7 +1777,7 @@
         if (!st.tools_ok) problems.push("缺少 ffmpeg 或 MKVToolNix（可在「环境与接口」一键下载）");
         if (!st.model.ok) {
           const missCnt = (st.model.missing || []).length;
-          problems.push("缺少 " + missCnt + " 个 Whisper 模型文件（可在「环境与接口」逐项查看与下载）");
+          problems.push("缺少 " + missCnt + " 个 Whisper 模型文件（可在「环境与接口」一键下载）");
         }
         if (st.compute && st.compute.status === "warn") {
           problems.push(st.compute.label + "（详见「环境与接口」）");
@@ -2528,6 +2642,15 @@
       }
       $("modelPathText").textContent = "目录：" + (model.path || "");
       $("modelMirrorBar").hidden = Boolean(model.ok);
+      $("btnDownloadModel").hidden = Boolean(model.ok);
+      if (model.ok) {
+        $("modelProgressPanel").hidden = true;
+        $("modelDlNote").textContent = "全部 5 个 Whisper 模型文件已就绪。";
+        $("modelDlNote").className = "inline-note ok";
+      } else if (!$("modelDlNote").textContent || $("modelDlNote").classList.contains("ok")) {
+        $("modelDlNote").textContent = "总计约 3 GB，支持一键自动下载或逐项手动下载。";
+        $("modelDlNote").className = "inline-note";
+      }
 
       const ul = $("modelFileList");
       ul.innerHTML = "";
@@ -2578,6 +2701,83 @@
 
     $("btnRefreshEnv").addEventListener("click", () => {
       fetchStatus();
+    });
+
+    $("btnDownloadModel").addEventListener("click", async () => {
+      const note = $("modelDlNote");
+      note.textContent = "正在启动模型下载...";
+      note.className = "inline-note";
+      try {
+        const res = await fetch("/api/model/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source: modelMirror }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          note.textContent = data.error || "启动下载失败";
+          note.className = "inline-note err";
+          return;
+        }
+        if (data.already_ready) {
+          note.textContent = "Whisper 模型已齐全，无需下载。";
+          note.className = "inline-note ok";
+          fetchStatus();
+          return;
+        }
+        note.textContent = "正在从" + (modelMirror === "hf" ? " HuggingFace " : "国内镜像") + "下载缺失文件...";
+        note.className = "inline-note";
+      } catch (err) {
+        note.textContent = "请求失败：" + err;
+        note.className = "inline-note err";
+      }
+    });
+
+    $("btnCancelModelDl").addEventListener("click", async () => {
+      const btn = $("btnCancelModelDl");
+      btn.disabled = true;
+      btn.textContent = "正在暂停...";
+      try {
+        await fetch("/api/cancel", { method: "POST" });
+      } catch (_err) {
+        btn.disabled = false;
+        btn.textContent = "暂停下载";
+      }
+    });
+
+    $("btnChangeModelDir").addEventListener("click", async () => {
+      const btn = $("btnChangeModelDir");
+      const note = $("modelDlNote");
+      btn.disabled = true;
+      btn.textContent = "选择中...";
+      try {
+        const res = await fetch("/api/model/select-dir", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          note.textContent = data.error || "更改目录失败";
+          note.className = "inline-note err";
+          return;
+        }
+        if (data.cancelled) return;
+        if (data.env_override) {
+          note.textContent = "已写入 config.ini，当前环境变量 ANIME_JP_SUB_MODEL_DIR 优先级更高，取消该环境变量后生效。";
+          note.className = "inline-note warn";
+        } else {
+          note.textContent = "模型目录已切换并保存到 config.ini。";
+          note.className = "inline-note ok";
+        }
+        await fetchStatus();
+      } catch (err) {
+        note.textContent = "呼出目录选择失败：" + err;
+        note.className = "inline-note err";
+      } finally {
+        btn.textContent = "更改目录";
+        btn.disabled = Boolean(currentStatus && currentStatus.running);
+      }
     });
 
     $("btnOpenModelDir").addEventListener("click", async () => {

@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
-from ..asr import inspect_compute_device, inspect_model, test_llm_connection
-from ..core.config import infer_llm_provider, load_config, load_llm_profiles, save_llm_preference
+from ..asr import download_model, inspect_compute_device, inspect_model, test_llm_connection
+from ..core.config import infer_llm_provider, load_config, load_llm_profiles, save_llm_preference, save_model_dir
 from ..subtitle.dictionary import DICT_NAME, load_structured_dict, save_structured_dict
 from ..tools import TOOL_KEYS, ToolRegistry, ensure_tools
 from . import runner
@@ -269,6 +269,52 @@ def _open_folder_in_explorer(folder: Path) -> None:
         subprocess.Popen(["open", resolved])
     else:
         subprocess.Popen(["xdg-open", resolved])
+
+
+def _pick_folder_native(initial_dir: Path | None = None, title: str = "选择 Whisper 模型存放目录") -> Path | None:
+    """在独立子进程中呼出系统原生文件夹选择弹窗（Windows 10/11 原生 Explorer 样式，HiDPI 清晰且置顶）。"""
+    init_str = ""
+    if initial_dir is not None:
+        cur = Path(initial_dir)
+        for cand in (cur, cur.parent, cur.parent.parent):
+            if cand.is_dir():
+                init_str = str(cand.resolve())
+                break
+
+    script = (
+        "import ctypes, sys, tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "try:\n"
+        "    ctypes.windll.shcore.SetProcessDpiAwareness(1)\n"
+        "except Exception:\n"
+        "    pass\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "root.attributes('-topmost', True)\n"
+        "root.update()\n"
+        "kw = {'parent': root, 'title': sys.argv[2], 'mustexist': False}\n"
+        "if sys.argv[1]:\n"
+        "    kw['initialdir'] = sys.argv[1]\n"
+        "path = filedialog.askdirectory(**kw)\n"
+        "root.destroy()\n"
+        "if path:\n"
+        "    print(path)\n"
+    )
+    kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 300,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cp = subprocess.run([sys.executable, "-c", script, init_str, title], **kwargs)
+    if cp.returncode != 0:
+        err = (cp.stderr or cp.stdout or "").strip()
+        raise RuntimeError(err or f"系统文件夹选择弹窗退出码 {cp.returncode}")
+    picked = (cp.stdout or "").strip()
+    return Path(picked) if picked else None
 
 
 def list_fs_entries(path_str: str = "") -> dict[str, Any]:
@@ -582,6 +628,65 @@ def make_handler(state: WebState):
                     self._send_json({"ok": True, "path": str(cfg.model_path)})
                 except Exception as exc:  # noqa: BLE001
                     self._send_json({"error": f"打开目录失败：{exc}"}, status=500)
+                return
+
+            if path == "/api/model/select-dir":
+                if state.running:
+                    self._send_json({"error": "当前有任务正在运行，请等待结束后再更改模型目录"}, status=409)
+                    return
+                cfg = load_config()
+                raw_path = str(body.get("path") or "").strip().strip('"')
+                if raw_path:
+                    chosen: Path | None = Path(raw_path)
+                else:
+                    try:
+                        chosen = _pick_folder_native(cfg.model_path, title="选择 Whisper 模型目录（models 或 large-v3）")
+                    except Exception as exc:  # noqa: BLE001
+                        self._send_json({"error": f"呼出系统目录选择弹窗失败：{exc}"}, status=500)
+                        return
+                if chosen is None:
+                    self._send_json({"ok": True, "cancelled": True})
+                    return
+                saved = save_model_dir(chosen, model_name=cfg.asr.model_name)
+                if saved is None:
+                    self._send_json({"error": "当前不是源码目录运行方式，无法写入 config.ini"}, status=400)
+                    return
+                new_cfg = load_config()
+                env_override = bool(os.environ.get("ANIME_JP_SUB_MODEL_DIR"))
+                self._send_json({
+                    "ok": True,
+                    "cancelled": False,
+                    "path": str(new_cfg.model_path),
+                    "saved_path": str(saved),
+                    "env_override": env_override,
+                    "model": inspect_model(new_cfg.model_path),
+                })
+                return
+
+            if path == "/api/model/download":
+                source = str(body.get("source") or "mirror").strip().lower()
+                if source not in ("mirror", "hf"):
+                    source = "mirror"
+                cfg = load_config()
+                if inspect_model(cfg.model_path)["ok"]:
+                    self._send_json({"started": False, "already_ready": True})
+                    return
+
+                def _dl_model_job(cancel_ev: threading.Event, on_progress) -> int:
+                    ok, _msg = download_model(
+                        cfg.model_path,
+                        source=source,
+                        cancel_event=cancel_ev,
+                        on_progress=on_progress,
+                    )
+                    if ok:
+                        return 0
+                    return 130 if cancel_ev.is_set() else 1
+
+                if not state.start_job("下载 Whisper 模型", _dl_model_job):
+                    self._send_json({"error": "已有任务正在运行，请等待当前任务完成"}, status=409)
+                    return
+                self._send_json({"started": True, "source": source})
                 return
 
             if path == "/api/settings/llm/test":

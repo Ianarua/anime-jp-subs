@@ -9,10 +9,14 @@ import platform
 import re
 import shutil
 import sys
+import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 from .locator import TOOL_KEYS, ToolRegistry
 
@@ -57,41 +61,170 @@ def _check_sha256(path: Path, sha256_url: str) -> tuple[bool, str]:
     return True, "sha256 校验通过"
 
 
-def download_file(url: str, dest: Path, sha256_url: str | None = None, label: str = "") -> tuple[bool, str]:
-    """支持断点续传与 sha256 校验的文件下载。"""
+_CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+
+
+def _parse_content_range(header_val: str | None) -> tuple[int, int, int | None] | None:
+    if not header_val:
+        return None
+    m = _CONTENT_RANGE_RE.match(header_val.strip())
+    if not m:
+        return None
+    start = int(m.group(1))
+    end = int(m.group(2))
+    total = None if m.group(3) == "*" else int(m.group(3))
+    return start, end, total
+
+
+def download_file(
+    url: str,
+    dest: Path,
+    sha256_url: str | None = None,
+    label: str = "",
+    cancel_event: threading.Event | None = None,
+    on_progress: Callable[[int, int, float], None] | None = None,
+    max_retries: int = 3,
+    retry_delay: float = 2.0,
+) -> tuple[bool, str]:
+    """支持断点续传、断流自动续传重试、完整性校验、取消中断、实时进度回调与 sha256 校验的文件下载。"""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
+
+    def _open_resp(req_headers: dict[str, str]):
+        # Python 3.10 的 urllib 默认不自动跟随 HTTP 307/308（hf-mirror / HuggingFace 常用 308 跳转），手动跟进
+        cur_url = url
+        for _ in range(10):
+            try:
+                return urllib.request.urlopen(urllib.request.Request(cur_url, headers=req_headers), timeout=30)
+            except urllib.error.HTTPError as he:
+                if he.code in (307, 308):
+                    loc = he.headers.get("Location") if he.headers else None
+                    he.close()
+                    if loc:
+                        cur_url = urllib.parse.urljoin(cur_url, loc)
+                        continue
+                raise
+        raise RuntimeError("重定向次数过多（307/308）")
+
     done = part.stat().st_size if part.exists() else 0
-    headers = dict(_UA)
     if done:
-        headers["Range"] = f"bytes={done}-"
         log.info("  %s发现未下完的临时文件（%.1fMB），继续下载...", label, done / 1048576)
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=60) as r, part.open("ab" if done else "wb") as f:
-            if done and getattr(r, "status", 200) != 206:
-                f.seek(0)
-                f.truncate()
-                done = 0
-            total = int(r.headers.get("Content-Length") or 0) + done
-            t0 = last = time.monotonic()
-            while True:
-                chunk = r.read(262144)
-                if not chunk:
-                    break
-                f.write(chunk)
-                done += len(chunk)
-                now = time.monotonic()
-                if now - last >= 0.5:
-                    last = now
-                    pct = f"{done * 100 / total:5.1f}%" if total else "  ?  "
-                    mb = f"{done / 1048576:.1f}MB" + (f"/{total / 1048576:.1f}MB" if total else "")
-                    sp = done / max(now - t0, 0.001) / 1048576
-                    print(f"\r  {label}{pct} {mb}  {sp:.1f}MB/s", end="", flush=True)
-        print()
-    except Exception as exc:  # noqa: BLE001
-        print()
-        return False, f"下载失败：{exc}（已下 {done / 1048576:.1f}MB，重跑可续传）"
+
+    attempts = max(1, int(max_retries) + 1)
+    last_err = ""
+    completed = False
+
+    for attempt in range(attempts):
+        if cancel_event is not None and cancel_event.is_set():
+            return False, f"已取消（已保存 {done / 1048576:.1f}MB，下次可断点续传）"
+
+        done = part.stat().st_size if part.exists() else 0
+        headers = dict(_UA)
+        if done:
+            headers["Range"] = f"bytes={done}-"
+
+        try:
+            try:
+                resp = _open_resp(headers)
+            except urllib.error.HTTPError as he:
+                # 416 Range Not Satisfiable（例如 .part 异常偏大或服务端文件变更）：清空从头重下
+                if he.code == 416 and done:
+                    he.close()
+                    part.unlink(missing_ok=True)
+                    done = 0
+                    headers.pop("Range", None)
+                    resp = _open_resp(headers)
+                else:
+                    raise
+
+            with resp as r:
+                status = getattr(r, "status", 200)
+                if done:
+                    if status == 206:
+                        cr = _parse_content_range(r.headers.get("Content-Range"))
+                        if cr is not None and cr[0] != done:
+                            # 服务端返回的续传起点与本地 .part 不一致，防止拼出损坏文件
+                            raise RuntimeError(f"续传偏移不一致（期望 {done}，服务端返回 {cr[0]}），已放弃拼接")
+                    else:
+                        # 服务端不支持 Range 而返回 200 全量：从 0 覆写
+                        done = 0
+
+                clen = int(r.headers.get("Content-Length") or 0)
+                cr_hdr = _parse_content_range(r.headers.get("Content-Range")) if status == 206 else None
+                if cr_hdr is not None and cr_hdr[2] is not None:
+                    total = cr_hdr[2]
+                else:
+                    total = (clen + done) if clen else 0
+
+                mode = "r+b" if (done and part.exists()) else "wb"
+                with part.open(mode) as f:
+                    if mode == "r+b":
+                        f.seek(done)
+                        f.truncate(done)
+                    start_done = done
+                    t0 = last = time.monotonic()
+                    if on_progress is not None:
+                        on_progress(done, total, 0.0)
+                    while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            if on_progress is None:
+                                print()
+                            return False, f"已取消（已保存 {done / 1048576:.1f}MB，下次可断点续传）"
+                        chunk = r.read(262144)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        now = time.monotonic()
+                        if now - last >= 0.4:
+                            last = now
+                            sp = max(done - start_done, 0) / max(now - t0, 0.001) / 1048576
+                            if on_progress is not None:
+                                on_progress(done, total, sp)
+                            else:
+                                pct = f"{done * 100 / total:5.1f}%" if total else "  ?  "
+                                mb = f"{done / 1048576:.1f}MB" + (f"/{total / 1048576:.1f}MB" if total else "")
+                                print(f"\r  {label}{pct} {mb}  {sp:.1f}MB/s", end="", flush=True)
+
+            # 严防 TCP 静默提前 EOF 导致残缺文件被当成已完成落盘
+            if done == 0:
+                raise RuntimeError("服务端返回空内容（0 字节）")
+            if total > 0 and done < total:
+                raise RuntimeError(f"连接提前断开（已下 {done / 1048576:.1f}/{total / 1048576:.1f}MB）")
+            if total > 0 and done > total:
+                # 本地文件超出服务端声明大小：删掉异常 .part 防止下次继续损坏
+                part.unlink(missing_ok=True)
+                raise RuntimeError(f"文件大小异常（已下 {done} > 期望 {total}）")
+
+            if on_progress is not None:
+                sp_end = max(done - start_done, 0) / max(time.monotonic() - t0, 0.001) / 1048576
+                on_progress(done, total or done, sp_end)
+            else:
+                print()
+            completed = True
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_err = str(exc)
+            # 客户端 HTTP 4xx（非 408/429）重试无意义，直接失败
+            if isinstance(exc, urllib.error.HTTPError) and 400 <= exc.code < 500 and exc.code not in (408, 429):
+                if on_progress is None:
+                    print()
+                return False, f"下载失败：{exc}（已下 {done / 1048576:.1f}MB，重跑可续传）"
+            if attempt + 1 < attempts and not (cancel_event is not None and cancel_event.is_set()):
+                log.warning("  %s下载中断（%s），%.0f 秒后自动续传重试（%d/%d）...", label, exc, retry_delay, attempt + 1, attempts - 1)
+                if retry_delay > 0:
+                    if cancel_event is not None:
+                        if cancel_event.wait(retry_delay):
+                            return False, f"已取消（已保存 {done / 1048576:.1f}MB，下次可断点续传）"
+                    else:
+                        time.sleep(retry_delay)
+                continue
+            if on_progress is None:
+                print()
+            return False, f"下载失败：{last_err}（已下 {done / 1048576:.1f}MB，重跑可续传）"
+
+    if not completed:
+        return False, f"下载失败：{last_err}（已下 {done / 1048576:.1f}MB，重跑可续传）"
 
     if sha256_url:
         ok, msg = _check_sha256(part, sha256_url)

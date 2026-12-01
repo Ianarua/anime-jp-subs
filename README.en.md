@@ -29,7 +29,7 @@ Double-click **`start.bat`** in the project root folder:
 
 ### 3. Check Tools & Model in "Environment & API"
 - **ffmpeg / MKVToolNix**: If missing, click **"Auto-Download Missing Tools"** to automatically download official builds into the project's `tools/` folder.
-- **Whisper Model (`large-v3`, manual download, ~3 GB)**: Click **"Open Folder"** in the `Whisper Model (large-v3)` section and place the 5 required files inside:
+- **Whisper Model (`large-v3`, ~3 GB)**: In the `Whisper Model (large-v3)` card, optionally click **"Change Folder"** to pick a custom location, choose a source (`Mirror` or `HuggingFace`), and click **"One-Click Download Missing Model"** to fetch missing files via `huggingface_hub`, or click **"Open Folder"** to place the 5 required files manually:
   - HuggingFace: https://huggingface.co/Systran/faster-whisper-large-v3/tree/main
   - Mirror (China): https://hf-mirror.com/Systran/faster-whisper-large-v3/tree/main
   - Required 5 files: `model.bin`, `config.json`, `tokenizer.json`, `preprocessor_config.json`, and `vocabulary.json` (or `vocabulary.txt`)
@@ -44,7 +44,7 @@ Pick an entire anime/season folder or multi-select specific video files inside t
 ![Subtitle processing workspace](docs/images/webui-work.png)
 
 ### Environment & API
-Shows live GPU / CUDA and cuBLAS runtime status along with a per-file checklist for all 5 Whisper model files. Includes 10+ OpenAI-compatible provider presets plus custom endpoint support, isolated per-provider API key storage, and one-click **Test Connection**.
+Shows live GPU / CUDA and cuBLAS runtime status along with a per-file checklist for all 5 Whisper model files (with custom folder picker and one-click download). Includes 10+ OpenAI-compatible provider presets plus custom endpoint support, isolated per-provider API key storage, and one-click **Test Connection**.
 
 ![Environment check and LLM API configuration](docs/images/webui-env.png)
 

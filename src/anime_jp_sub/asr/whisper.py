@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import json
 import logging
 import os
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -117,6 +120,323 @@ def check_model(model_path: Path) -> str | None:
     """检查模型目录是否齐全；齐全返回 None，缺失返回给用户看的下载说明（绝不自动下载）。"""
     err = inspect_model(model_path)["error"]
     return err or None
+
+
+_HF_PROGRESS_PREFIX = "__HF_PROGRESS__"
+_HF_ERROR_PREFIX = "__HF_ERROR__"
+
+
+def _run_hf_download_worker(repo_id: str, filename: str, local_dir: str, endpoint: str) -> int:
+    """在独立子进程内调用 huggingface_hub.hf_hub_download，实时输出 JSON 进度供主进程读取与秒停。"""
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "0"
+    out_stream = sys.stdout
+
+    try:
+        from huggingface_hub import hf_hub_download
+        from tqdm import tqdm as _Tqdm
+    except Exception as exc:  # noqa: BLE001
+        out_stream.write(_HF_ERROR_PREFIX + json.dumps({"error": f"缺少依赖：{exc}"}, ensure_ascii=False) + "\n")
+        out_stream.flush()
+        return 1
+
+    class _EmitTqdm(_Tqdm):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs["disable"] = False
+            self._t0 = time.monotonic()
+            self._last_emit = 0.0
+            self._start_n = int(kwargs.get("initial") or 0)
+            super().__init__(*args, **kwargs)
+
+        def display(self, msg: str | None = None, pos: int | None = None) -> None:
+            return
+
+        def _emit(self, force: bool = False) -> None:
+            total = int(self.total or 0)
+            done = int(self.n or 0)
+            if total <= 0 and done <= 0:
+                return
+            now = time.monotonic()
+            if not force and (now - self._last_emit) < 0.35 and (total <= 0 or done < total):
+                return
+            self._last_emit = now
+            sp = max(done - self._start_n, 0) / max(now - self._t0, 0.001) / 1048576.0
+            payload = {"done": done, "total": total, "speed": round(sp, 2)}
+            out_stream.write(_HF_PROGRESS_PREFIX + json.dumps(payload) + "\n")
+            out_stream.flush()
+
+        def update(self, n: float | None = 1) -> bool | None:
+            res = super().update(n)
+            self._emit(force=False)
+            return res
+
+        def close(self) -> None:
+            self._emit(force=True)
+            super().close()
+
+    try:
+        hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            local_dir=Path(local_dir),
+            endpoint=endpoint,
+            tqdm_class=_EmitTqdm,
+        )
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        out_stream.write(_HF_ERROR_PREFIX + json.dumps({"error": str(exc)}, ensure_ascii=False) + "\n")
+        out_stream.flush()
+        return 1
+
+
+def _download_hf_file_subprocess(
+    repo_id: str,
+    filename: str,
+    model_path: Path,
+    endpoint: str,
+    cancel_event: threading.Event | None = None,
+    on_file_progress: Callable[[int, int, float], None] | None = None,
+) -> tuple[bool, str]:
+    """用子进程执行 huggingface_hub 下载（保留 hf-xet 多线程加速与内容校验，同时支持随时秒停）。"""
+    env = dict(os.environ)
+    src_root = str(Path(__file__).resolve().parents[2])
+    cur_pp = env.get("PYTHONPATH", "")
+    if src_root not in cur_pp.split(os.pathsep):
+        env["PYTHONPATH"] = f"{src_root}{os.pathsep}{cur_pp}" if cur_pp else src_root
+    env["PYTHONUTF8"] = "1"
+
+    cmd = [
+        sys.executable,
+        "-u",
+        "-m",
+        "anime_jp_sub.asr.whisper",
+        "--download-worker",
+        repo_id,
+        filename,
+        str(model_path),
+        endpoint,
+    ]
+    kwargs: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "env": env,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    proc = subprocess.Popen(cmd, **kwargs)
+    last_error = ""
+    raw_tail: list[str] = []
+
+    def _reader() -> None:
+        nonlocal last_error
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            s = line.strip()
+            if not s:
+                continue
+            if s.startswith(_HF_PROGRESS_PREFIX):
+                try:
+                    data = json.loads(s[len(_HF_PROGRESS_PREFIX) :])
+                    if on_file_progress is not None:
+                        on_file_progress(
+                            int(data.get("done", 0)),
+                            int(data.get("total", 0)),
+                            float(data.get("speed", 0.0)),
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
+            elif s.startswith(_HF_ERROR_PREFIX):
+                try:
+                    last_error = str(json.loads(s[len(_HF_ERROR_PREFIX) :]).get("error") or "")
+                except Exception:  # noqa: BLE001
+                    last_error = s[len(_HF_ERROR_PREFIX) :]
+            else:
+                raw_tail.append(s)
+                if len(raw_tail) > 8:
+                    raw_tail.pop(0)
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+
+    cancelled = False
+    while proc.poll() is None:
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled = True
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:  # noqa: BLE001
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2.0)
+                except Exception:  # noqa: BLE001
+                    pass
+            break
+        if cancel_event is not None:
+            cancel_event.wait(0.15)
+        else:
+            time.sleep(0.15)
+
+    t.join(timeout=3.0)
+    if cancelled or (cancel_event is not None and cancel_event.is_set()):
+        return False, "已暂停下载（已缓存分块已保留，下次点击可继续）"
+
+    rc = proc.returncode
+    dest = model_path / filename
+    if rc == 0 and dest.is_file() and dest.stat().st_size > 0:
+        return True, "ok"
+
+    err_msg = last_error or (raw_tail[-1] if raw_tail else f"下载进程异常退出（退出码 {rc}）")
+    return False, err_msg
+
+
+def download_model(
+    model_path: Path,
+    source: str = "mirror",
+    cancel_event: threading.Event | None = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+) -> tuple[bool, str]:
+    """按需用 huggingface_hub 下载缺失的 Whisper large-v3 文件（仅在用户主动触发时调用）。
+
+    source: "mirror"（国内 hf-mirror.com）或 "hf"（官方 huggingface.co）。
+    """
+    model_path = Path(model_path)
+    info = inspect_model(model_path)
+    if info["ok"]:
+        return True, "Whisper 模型文件已齐全"
+
+    use_hf = str(source or "").strip().lower() == "hf"
+    endpoint = "https://huggingface.co" if use_hf else "https://hf-mirror.com"
+    src_label = "HuggingFace 官方源" if use_hf else "国内镜像 hf-mirror.com"
+
+    # 先下 4 个小配置文件，最后下 ~3GB 的 model.bin，便于即时反馈进度
+    missing_entries = [f for f in info["files"] if not f["ok"]]
+    missing_entries.sort(key=lambda f: (1 if f["name"] == "model.bin" else 0, f["name"]))
+    total_files = len(missing_entries)
+
+    # 给小文件与 model.bin 分配合理进度权重（model.bin 占 96%，其余小文件均分）
+    has_bin = any(f["name"] == "model.bin" for f in missing_entries)
+    small_cnt = sum(1 for f in missing_entries if f["name"] != "model.bin")
+    weights: list[float] = []
+    for f in missing_entries:
+        if has_bin and small_cnt > 0:
+            weights.append(96.0 if f["name"] == "model.bin" else 4.0 / small_cnt)
+        else:
+            weights.append(100.0 / max(total_files, 1))
+
+    model_path.mkdir(parents=True, exist_ok=True)
+    log.info("开始通过 huggingface_hub 从 %s 下载缺失的 %d 个 Whisper 模型文件 -> %s", src_label, total_files, model_path)
+
+    def _emit(payload: dict[str, Any]) -> None:
+        if on_progress is not None:
+            try:
+                on_progress(payload)
+            except Exception:  # noqa: BLE001
+                pass
+
+    base_pct = 0.0
+    for idx, entry in enumerate(missing_entries, 1):
+        if cancel_event is not None and cancel_event.is_set():
+            _emit({
+                "kind": "model_download",
+                "stage": "cancelled",
+                "file_index": idx,
+                "file_total": total_files,
+                "file_name": entry["name"],
+                "done_bytes": 0,
+                "total_bytes": 0,
+                "speed_mbps": 0.0,
+                "overall_pct": int(round(base_pct)),
+                "source": "hf" if use_hf else "mirror",
+            })
+            return False, "已暂停下载（已缓存分块已保留，下次点击可继续）"
+
+        fname = entry["name"]
+        dest = model_path / fname
+        w = weights[idx - 1]
+        log.info("  [%d/%d] 正在下载 %s ...", idx, total_files, fname)
+        _emit({
+            "kind": "model_download",
+            "stage": "downloading",
+            "file_index": idx,
+            "file_total": total_files,
+            "file_name": fname,
+            "done_bytes": 0,
+            "total_bytes": 0,
+            "speed_mbps": 0.0,
+            "overall_pct": int(round(base_pct)),
+            "source": "hf" if use_hf else "mirror",
+        })
+
+        def _file_cb(done_b: int, total_b: int, speed_mbps: float) -> None:
+            frac = (done_b / total_b) if total_b > 0 else 0.0
+            frac = max(0.0, min(1.0, frac))
+            overall = min(99, int(round(base_pct + w * frac)))
+            _emit({
+                "kind": "model_download",
+                "stage": "downloading",
+                "file_index": idx,
+                "file_total": total_files,
+                "file_name": fname,
+                "done_bytes": done_b,
+                "total_bytes": total_b,
+                "speed_mbps": round(speed_mbps, 2),
+                "overall_pct": overall,
+                "source": "hf" if use_hf else "mirror",
+            })
+
+        ok, msg = _download_hf_file_subprocess(
+            repo_id=_MODEL_REPO,
+            filename=fname,
+            model_path=model_path,
+            endpoint=endpoint,
+            cancel_event=cancel_event,
+            on_file_progress=_file_cb,
+        )
+        if not ok:
+            cancelled = cancel_event is not None and cancel_event.is_set()
+            _emit({
+                "kind": "model_download",
+                "stage": "cancelled" if cancelled else "error",
+                "file_index": idx,
+                "file_total": total_files,
+                "file_name": fname,
+                "done_bytes": 0,
+                "total_bytes": 0,
+                "speed_mbps": 0.0,
+                "overall_pct": int(round(base_pct)),
+                "error": msg,
+                "source": "hf" if use_hf else "mirror",
+            })
+            log.warning("  [!] %s %s", fname, msg)
+            return False, msg
+
+        base_pct += w
+        log.info("  [OK] %s 下载完成（%s）", fname, _fmt_size(dest.stat().st_size if dest.exists() else 0))
+
+    final_info = inspect_model(model_path)
+    if not final_info["ok"]:
+        miss = ", ".join(final_info["missing"])
+        return False, f"下载结束后仍缺少文件：{miss}"
+
+    _emit({
+        "kind": "model_download",
+        "stage": "done",
+        "file_index": total_files,
+        "file_total": total_files,
+        "file_name": "",
+        "done_bytes": 0,
+        "total_bytes": 0,
+        "speed_mbps": 0.0,
+        "overall_pct": 100,
+        "source": "hf" if use_hf else "mirror",
+    })
+    log.info("Whisper large-v3 全部 5 个模型文件已就绪！")
+    return True, "ok"
 
 
 def _query_nvidia_gpu() -> tuple[str, int | None] | None:
@@ -410,3 +730,8 @@ class WhisperTranscriber:
                 self._ensure_loaded(force_cpu=True)
                 return self._run_once(wav_path, hotwords=hotwords, cancel_event=cancel_event, on_progress=on_progress)
             raise
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 6 and sys.argv[1] == "--download-worker":
+        raise SystemExit(_run_hf_download_worker(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]))
